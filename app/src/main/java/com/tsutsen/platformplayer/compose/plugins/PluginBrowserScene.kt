@@ -10,6 +10,7 @@ import com.tsutsen.platformplayer.di.SettingsRepositoryImpl
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -971,10 +972,21 @@ fun PluginDetailScene(
 
                                     LazyColumn(modifier = Modifier.weight(1f)) {
                                         items(importItems, key = { it.url }) { item ->
+                                            val checked = item.url in importSelected
                                             Row(
                                                 modifier =
                                                     Modifier
                                                         .fillMaxWidth()
+                                                        // The whole row toggles selection;
+                                                        // the checkbox is just its indicator.
+                                                        .clickable {
+                                                            importSelected =
+                                                                if (checked) {
+                                                                    importSelected - item.url
+                                                                } else {
+                                                                    importSelected + item.url
+                                                                }
+                                                        }
                                                         .padding(
                                                             horizontal = Tokens.SpaceLg,
                                                             vertical = 4.dp,
@@ -982,15 +994,8 @@ fun PluginDetailScene(
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Checkbox(
-                                                    checked = importSelected.contains(item.url),
-                                                    onCheckedChange = { checked ->
-                                                        importSelected =
-                                                            if (checked) {
-                                                                importSelected + item.url
-                                                            } else {
-                                                                importSelected - item.url
-                                                            }
-                                                    },
+                                                    checked = checked,
+                                                    onCheckedChange = null,
                                                 )
                                                 if (item.thumbnail != null) {
                                                     AsyncImage(
