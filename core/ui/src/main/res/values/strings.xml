@@ -135,6 +135,8 @@
     <string name="player_chapters">Chapters</string>
     <string name="player_queue_title">Queue</string>
     <string name="player_goto_plugin_settings">Go to plugin settings</string>
+    <string name="player_error_retry">Retry</string>
+    <string name="player_error_close">Close</string>
     <string name="player_the_end">The End!</string>
     <string name="player_minimize_cd">Minimize</string>
     <string name="player_pause_cd">Pause</string>

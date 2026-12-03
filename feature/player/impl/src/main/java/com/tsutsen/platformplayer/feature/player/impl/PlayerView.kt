@@ -16,6 +16,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
@@ -56,6 +59,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -818,8 +823,12 @@ fun PlayerView(
         is PlayerUiState.Error -> {
             // Scoped to the video surface (same geometry as the player), not the
             // whole view — the rest of the UI stays visible/interactive.
+            // This branch replaces the whole Loaded tree, so the player
+            // controls (and their close button) are NOT composed here: the
+            // slab must carry its own exits or the user is stuck with it.
             val density = LocalDensity.current
             val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val compact = state.isMinimized
             Box(
                 modifier = Modifier
                     .offset {
@@ -836,19 +845,58 @@ fun PlayerView(
                         )
                         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                     }
-                    .background(Color.Black),
+                    .background(Color.Black)
+                    .padding(if (compact) 12.dp else 24.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = state.message,
                         color = Color.White,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style =
+                            if (compact) MaterialTheme.typography.bodySmall
+                            else MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
+                        maxLines = if (compact) 2 else 6,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(Modifier.height(if (compact) 8.dp else 20.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(onClick = { viewModel.retryCurrentVideo() }) {
+                            Text(
+                                text = stringResource(R.string.player_error_retry),
+                                style =
+                                    if (compact) MaterialTheme.typography.labelMedium
+                                    else MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.close() },
+                            colors =
+                                ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.player_error_close),
+                                style =
+                                    if (compact) MaterialTheme.typography.labelMedium
+                                    else MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
                     if (state.pluginId != null) {
-                        Spacer(Modifier.height(16.dp))
-                        Button(onClick = { onPluginSettingsClick(state.pluginId) }) {
-                            Text(stringResource(R.string.player_goto_plugin_settings))
+                        Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
+                        TextButton(onClick = { onPluginSettingsClick(state.pluginId) }) {
+                            Text(
+                                text = stringResource(R.string.player_goto_plugin_settings),
+                                color = Color.White.copy(alpha = 0.85f),
+                                style =
+                                    if (compact) MaterialTheme.typography.labelSmall
+                                    else MaterialTheme.typography.labelLarge,
+                                textAlign = TextAlign.Center,
+                            )
                         }
                     }
                 }

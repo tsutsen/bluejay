@@ -129,6 +129,8 @@
     <string name="player_chapters">チャプター</string>
     <string name="player_queue_title">キュー</string>
     <string name="player_goto_plugin_settings">プラグイン設定へ</string>
+    <string name="player_error_retry">再試行</string>
+    <string name="player_error_close">閉じる</string>
     <string name="player_the_end">終わりです！</string>
     <string name="player_minimize_cd">最小化</string>
     <string name="player_pause_cd">一時停止</string>

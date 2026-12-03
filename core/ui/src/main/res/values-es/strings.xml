@@ -129,6 +129,8 @@ No hay mensajes desde que te uniste.</string>
     <string name="player_chapters">Capítulos</string>
     <string name="player_queue_title">Cola</string>
     <string name="player_goto_plugin_settings">Ir a los ajustes de plugins</string>
+    <string name="player_error_retry">Reintentar</string>
+    <string name="player_error_close">Cerrar</string>
     <string name="player_the_end">¡El fin!</string>
     <string name="player_minimize_cd">Minimizar</string>
     <string name="player_pause_cd">Pausa</string>

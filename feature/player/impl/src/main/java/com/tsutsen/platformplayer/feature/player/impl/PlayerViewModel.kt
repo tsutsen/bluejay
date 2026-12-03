@@ -76,9 +76,16 @@ sealed interface PlayerUiState {
 
     data object Initial : PlayerUiState
 
+    /**
+     * Playback/resolve failure. [isMinimized] mirrors the repository flag so
+     * the slab can render a compact layout inside the mini player; the slab
+     * itself offers Retry and Close (there is no other exit — the player
+     * controls are not composed in this state).
+     */
     data class Error(
         val message: String,
         val pluginId: String? = null,
+        val isMinimized: Boolean = false,
     ) : PlayerUiState
 }
 
@@ -306,7 +313,11 @@ class PlayerViewModel
                         }
                         _uiState.value =
                             if (playerState.error != null)
-                                PlayerUiState.Error(playerState.error!!, playerState.errorPluginId)
+                                PlayerUiState.Error(
+                                    playerState.error!!,
+                                    playerState.errorPluginId,
+                                    playerState.isMinimized,
+                                )
                             else
                             PlayerUiState.Loaded(
                                 isPlaying = playerState.isPlaying,
@@ -439,6 +450,17 @@ class PlayerViewModel
 
         /** Play a card whose details are already known (instant title/thumb). */
         fun play(card: com.tsutsen.platformplayer.core.model.VideoCard) = playback.play(card)
+
+        /**
+         * Retry the current video after a surfaced error (plugin resolve
+         * failure such as a timed-out page request, or a source error). Goes
+         * back through [play], which clears the error and re-resolves from
+         * scratch — the error slab's Retry action.
+         */
+        fun retryCurrentVideo() {
+            val current = playerRepository.playerState.value.currentVideo ?: return
+            play(current.url, current)
+        }
 
         fun loadMoreComments(contentUrl: String) = sideContent.loadMoreComments(contentUrl)
 

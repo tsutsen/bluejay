@@ -129,6 +129,8 @@
     <string name="player_chapters">챕터</string>
     <string name="player_queue_title">대기열</string>
     <string name="player_goto_plugin_settings">플러그인 설정으로 이동</string>
+    <string name="player_error_retry">다시 시도</string>
+    <string name="player_error_close">닫기</string>
     <string name="player_the_end">끝입니다!</string>
     <string name="player_minimize_cd">최소화</string>
     <string name="player_pause_cd">일시정지</string>

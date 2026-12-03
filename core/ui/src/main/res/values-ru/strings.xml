@@ -129,6 +129,8 @@
     <string name="player_chapters">Главы</string>
     <string name="player_queue_title">Очередь</string>
     <string name="player_goto_plugin_settings">Перейти к настройкам плагинов</string>
+    <string name="player_error_retry">Повторить</string>
+    <string name="player_error_close">Закрыть</string>
     <string name="player_the_end">Конец!</string>
     <string name="player_minimize_cd">Свернуть</string>
     <string name="player_pause_cd">Пауза</string>

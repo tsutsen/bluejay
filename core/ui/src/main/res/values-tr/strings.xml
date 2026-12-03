@@ -129,6 +129,8 @@ Katıldığınızdan beri mesaj yok.</string>
     <string name="player_chapters">Bölümler</string>
     <string name="player_queue_title">Sıra</string>
     <string name="player_goto_plugin_settings">Eklenti ayarlarına git</string>
+    <string name="player_error_retry">Yeniden dene</string>
+    <string name="player_error_close">Kapat</string>
     <string name="player_the_end">Bitti!</string>
     <string name="player_minimize_cd">Küçült</string>
     <string name="player_pause_cd">Duraklat</string>

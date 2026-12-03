@@ -129,6 +129,8 @@ Sem mensagens desde que entrou.</string>
     <string name="player_chapters">Capítulos</string>
     <string name="player_queue_title">Fila</string>
     <string name="player_goto_plugin_settings">Ir para as definições de plugins</string>
+    <string name="player_error_retry">Tentar novamente</string>
+    <string name="player_error_close">Fechar</string>
     <string name="player_the_end">O fim!</string>
     <string name="player_minimize_cd">Minimizar</string>
     <string name="player_pause_cd">Pausa</string>

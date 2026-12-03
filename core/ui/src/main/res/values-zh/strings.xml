@@ -129,6 +129,8 @@
     <string name="player_chapters">章节</string>
     <string name="player_queue_title">队列</string>
     <string name="player_goto_plugin_settings">前往插件设置</string>
+    <string name="player_error_retry">重试</string>
+    <string name="player_error_close">关闭</string>
     <string name="player_the_end">播放结束！</string>
     <string name="player_minimize_cd">最小化</string>
     <string name="player_pause_cd">暂停</string>

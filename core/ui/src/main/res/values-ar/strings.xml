@@ -129,6 +129,8 @@
     <string name="player_chapters">الفصول</string>
     <string name="player_queue_title">قائمة الانتظار</string>
     <string name="player_goto_plugin_settings">الانتقال إلى إعدادات الإضافات</string>
+    <string name="player_error_retry">إعادة المحاولة</string>
+    <string name="player_error_close">إغلاق</string>
     <string name="player_the_end">النهاية!</string>
     <string name="player_minimize_cd">تصغير</string>
     <string name="player_pause_cd">إيقاف مؤقت</string>

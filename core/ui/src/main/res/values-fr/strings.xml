@@ -129,6 +129,8 @@ Aucun message depuis votre arrivée.</string>
     <string name="player_chapters">Chapitres</string>
     <string name="player_queue_title">File d\'attente</string>
     <string name="player_goto_plugin_settings">Aller aux réglages des plugins</string>
+    <string name="player_error_retry">Réessayer</string>
+    <string name="player_error_close">Fermer</string>
     <string name="player_the_end">La fin !</string>
     <string name="player_minimize_cd">Réduire</string>
     <string name="player_pause_cd">Pause</string>

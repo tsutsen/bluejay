@@ -129,6 +129,8 @@ Keine Nachrichten seit deinem Beitritt.</string>
     <string name="player_chapters">Kapitel</string>
     <string name="player_queue_title">Warteschlange</string>
     <string name="player_goto_plugin_settings">Zu den Plugin-Einstellungen</string>
+    <string name="player_error_retry">Erneut versuchen</string>
+    <string name="player_error_close">Schließen</string>
     <string name="player_the_end">Das Ende!</string>
     <string name="player_minimize_cd">Minimieren</string>
     <string name="player_pause_cd">Pause</string>

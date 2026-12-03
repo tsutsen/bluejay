@@ -129,6 +129,8 @@ Nessun messaggio da quando sei entrato.</string>
     <string name="player_chapters">Capitoli</string>
     <string name="player_queue_title">Coda</string>
     <string name="player_goto_plugin_settings">Vai alle impostazioni dei plugin</string>
+    <string name="player_error_retry">Riprova</string>
+    <string name="player_error_close">Chiudi</string>
     <string name="player_the_end">Fine!</string>
     <string name="player_minimize_cd">Riduci</string>
     <string name="player_pause_cd">Pausa</string>
