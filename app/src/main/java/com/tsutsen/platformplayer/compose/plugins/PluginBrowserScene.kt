@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -540,168 +541,217 @@ fun PluginDetailScene(
                         }
                     }
 
-                    // Update button: check → "Up to date!" or a second click
-                    // installs the discovered version.
-                    Button(
-                        shape = RoundedCornerShape(BluejayTokens().radius.md),
-                        onClick = {
-                            val c = config ?: return@Button
-                            val available = pendingUpdate
-                            if (available != null) {
-                                Logger.i(TAG, "Installing update for ${c.name} -> v${available.version}")
-                                installingUpdate = true
-                                coroutineScope.launch {
-                                    try {
-                                        StatePlugins.instance.installPlugin(
-                                            context,
-                                            coroutineScope,
-                                            c.sourceUrl!!,
-                                        ) { success ->
-                                            installingUpdate = false
-                                            if (success) {
-                                                config = available
-                                                pendingUpdate = null
-                                                updateUpToDate = true
-                                            }
-                                        }
-                                    } catch (e: Exception) {
-                                        installingUpdate = false
-                                        Logger.e(TAG, "Update install failed", e)
-                                        UIDialogs.toast(context, "Update failed: ${e.message}")
-                                    }
-                                }
-                            } else {
-                                Logger.i(TAG, "Update button clicked for ${c.name}")
-                                coroutineScope.launch {
-                                    checkingForUpdates = true
-                                    updateUpToDate = false
-                                    updateCheckFailed = false
-                                    pendingUpdate = null
-                                    try {
-                                        val newConfig = StatePlugins.instance.checkForUpdates(c)
-                                        pendingUpdate = newConfig
-                                        updateUpToDate = newConfig == null
-                                    } catch (e: Exception) {
-                                        Logger.e(TAG, "Update check failed", e)
-                                        updateCheckFailed = true
-                                        UIDialogs.toast(context, "Update check failed: ${e.message}")
-                                    } finally {
-                                        checkingForUpdates = false
-                                    }
-                                }
-                            }
-                        },
-                        enabled = !checkingForUpdates && !installingUpdate,
+                    // Primary actions share one row: update, login/logout and
+                    // uninstall. Each takes an equal third (two thirds when the
+                    // plugin has no authentication) and stretches to the tallest
+                    // label so the row stays level.
+                    Row(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 4.dp),
+                                .height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
                     ) {
-                        if (checkingForUpdates || installingUpdate) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(Modifier.width(Tokens.SpaceSm))
-                        }
-                        Text(
-                            when {
-                                installingUpdate && pendingUpdate != null ->
-                                    "Updating to v${pendingUpdate!!.version}"
-                                checkingForUpdates -> "Checking for updates"
-                                pendingUpdate != null -> "Update to v${pendingUpdate!!.version}"
-                                updateUpToDate -> "Up to date!"
-                                updateCheckFailed -> "Check failed — retry"
-                                else -> "Check for Updates"
-                            },
-                        )
-                    }
-
-                    // Authentication buttons
-                    if (config!!.authentication != null) {
-                        val context = LocalContext.current
-
+                        // Update button: check → "Up to date!" or a second click
+                        // installs the discovered version.
                         Button(
                             shape = RoundedCornerShape(BluejayTokens().radius.md),
                             onClick = {
-                                if (hasAuth) {
-                                    Logger.i(TAG, "Logging out of ${config!!.name} (id: ${config!!.id})")
-                                    try {
-                                        StatePlugins.instance.setPluginAuth(config!!.id, null)
-                                        authVersion++
-                                        StateApp.instance.scope.launch(Dispatchers.IO) {
-                                            StatePlatform.instance.reloadClient(context, config!!.id)
-                                        }
-                                        UIDialogs.toast(context, "Logged out of ${config!!.name}")
-                                    } catch (e: Exception) {
-                                        Logger.e(TAG, "Failed to clear plugin auth", e)
-                                        UIDialogs.toast(context, "Log out failed: ${e.message}")
-                                    }
-                                    return@Button
-                                }
-                                if (onLogin != null) {
-                                    onLogin(config!!)
-                                    return@Button
-                                }
-                                Logger.i(TAG, "Opening login activity for: ${config!!.name} (id: ${config!!.id})")
-                                try {
-                                    LoginDialog.showLogin(config!!) { result ->
-                                        if (result != null) {
-                                            Logger.i(TAG, "Login successful, saving auth for ${config!!.name}")
-                                            Logger.i(
-                                                TAG,
-                                                "Auth cookieMap size: ${result.cookieMap?.size}, headers size: ${result.headers?.size}",
-                                            )
-                                            try {
-                                                StatePlugins.instance.setPluginAuth(config!!.id, result)
-                                                authVersion++
-                                                Logger.i(TAG, "Auth saved successfully")
-                                                // Enable the plugin if not already enabled
-                                                if (!EnabledClientResolver.isClientEnabled(config!!.id)) {
-                                                    Logger.i(TAG, "Enabling plugin ${config!!.name} after login")
-                                                    StateApp.instance.scope.launch(Dispatchers.IO) {
-                                                        StatePlatform.instance.enableClient(listOf(config!!.id))
-                                                    }
+                                val c = config ?: return@Button
+                                val available = pendingUpdate
+                                if (available != null) {
+                                    Logger.i(TAG, "Installing update for ${c.name} -> v${available.version}")
+                                    installingUpdate = true
+                                    coroutineScope.launch {
+                                        try {
+                                            StatePlugins.instance.installPlugin(
+                                                context,
+                                                coroutineScope,
+                                                c.sourceUrl!!,
+                                            ) { success ->
+                                                installingUpdate = false
+                                                if (success) {
+                                                    config = available
+                                                    pendingUpdate = null
+                                                    updateUpToDate = true
                                                 }
-                                                // Reload the client to apply the new auth
-                                                StateApp.instance.scope.launch(Dispatchers.IO) {
-                                                    StatePlatform.instance.reloadClient(context, config!!.id) {
-                                                        Logger.i(TAG, "Client reloaded after login")
-                                                    }
-                                                }
-                                            } catch (e: Exception) {
-                                                Logger.e(TAG, "Failed to set plugin auth", e)
                                             }
-                                        } else {
-                                            Logger.i(TAG, "Login cancelled")
+                                        } catch (e: Exception) {
+                                            installingUpdate = false
+                                            Logger.e(TAG, "Update install failed", e)
+                                            UIDialogs.toast(context, "Update failed: ${e.message}")
                                         }
                                     }
-                                } catch (e: Exception) {
-                                    Logger.e(TAG, "Failed to open login activity", e)
+                                } else {
+                                    Logger.i(TAG, "Update button clicked for ${c.name}")
+                                    coroutineScope.launch {
+                                        checkingForUpdates = true
+                                        updateUpToDate = false
+                                        updateCheckFailed = false
+                                        pendingUpdate = null
+                                        try {
+                                            val newConfig = StatePlugins.instance.checkForUpdates(c)
+                                            pendingUpdate = newConfig
+                                            updateUpToDate = newConfig == null
+                                        } catch (e: Exception) {
+                                            Logger.e(TAG, "Update check failed", e)
+                                            updateCheckFailed = true
+                                            UIDialogs.toast(context, "Update check failed: ${e.message}")
+                                        } finally {
+                                            checkingForUpdates = false
+                                        }
+                                    }
                                 }
                             },
+                            enabled = !checkingForUpdates && !installingUpdate,
                             modifier =
                                 Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                            colors =
-                                ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                ),
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            contentPadding =
+                                PaddingValues(horizontal = Tokens.SpaceSm, vertical = Tokens.SpaceSm),
                         ) {
+                            if (checkingForUpdates || installingUpdate) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(Tokens.SpaceXs))
+                            }
                             Text(
-                                if (hasAuth) {
-                                    auth?.usernameOrNull()?.let { "Log out from $it" } ?: "Log out"
-                                } else {
-                                    "Login"
+                                when {
+                                    installingUpdate && pendingUpdate != null ->
+                                        "Updating to v${pendingUpdate!!.version}"
+                                    checkingForUpdates -> "Checking for updates"
+                                    pendingUpdate != null -> "Update to v${pendingUpdate!!.version}"
+                                    updateUpToDate -> "Up to date!"
+                                    updateCheckFailed -> "Check failed — retry"
+                                    else -> "Check for Updates"
                                 },
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge,
                             )
                         }
 
-                        // Auth warnings are deliberately not shown as permanent
-                        // red text under the button; the login flow and the
-                        // plugin's own pages cover profile selection.
+                        // Login / logout (only for plugins with authentication).
+                        if (config!!.authentication != null) {
+                            Button(
+                                shape = RoundedCornerShape(BluejayTokens().radius.md),
+                                onClick = {
+                                    if (hasAuth) {
+                                        Logger.i(TAG, "Logging out of ${config!!.name} (id: ${config!!.id})")
+                                        try {
+                                            StatePlugins.instance.setPluginAuth(config!!.id, null)
+                                            authVersion++
+                                            StateApp.instance.scope.launch(Dispatchers.IO) {
+                                                StatePlatform.instance.reloadClient(context, config!!.id)
+                                            }
+                                            UIDialogs.toast(context, "Logged out of ${config!!.name}")
+                                        } catch (e: Exception) {
+                                            Logger.e(TAG, "Failed to clear plugin auth", e)
+                                            UIDialogs.toast(context, "Log out failed: ${e.message}")
+                                        }
+                                        return@Button
+                                    }
+                                    if (onLogin != null) {
+                                        onLogin(config!!)
+                                        return@Button
+                                    }
+                                    Logger.i(TAG, "Opening login activity for: ${config!!.name} (id: ${config!!.id})")
+                                    try {
+                                        LoginDialog.showLogin(config!!) { result ->
+                                            if (result != null) {
+                                                Logger.i(TAG, "Login successful, saving auth for ${config!!.name}")
+                                                Logger.i(
+                                                    TAG,
+                                                    "Auth cookieMap size: ${result.cookieMap?.size}, headers size: ${result.headers?.size}",
+                                                )
+                                                try {
+                                                    StatePlugins.instance.setPluginAuth(config!!.id, result)
+                                                    authVersion++
+                                                    Logger.i(TAG, "Auth saved successfully")
+                                                    // Enable the plugin if not already enabled
+                                                    if (!EnabledClientResolver.isClientEnabled(config!!.id)) {
+                                                        Logger.i(TAG, "Enabling plugin ${config!!.name} after login")
+                                                        StateApp.instance.scope.launch(Dispatchers.IO) {
+                                                            StatePlatform.instance.enableClient(listOf(config!!.id))
+                                                        }
+                                                    }
+                                                    // Reload the client to apply the new auth
+                                                    StateApp.instance.scope.launch(Dispatchers.IO) {
+                                                        StatePlatform.instance.reloadClient(context, config!!.id) {
+                                                            Logger.i(TAG, "Client reloaded after login")
+                                                        }
+                                                    }
+                                                } catch (e: Exception) {
+                                                    Logger.e(TAG, "Failed to set plugin auth", e)
+                                                }
+                                            } else {
+                                                Logger.i(TAG, "Login cancelled")
+                                            }
+                                        }
+                                    } catch (e: Exception) {
+                                        Logger.e(TAG, "Failed to open login activity", e)
+                                    }
+                                },
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                contentPadding =
+                                    PaddingValues(horizontal = Tokens.SpaceSm, vertical = Tokens.SpaceSm),
+                                colors =
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                            ) {
+                                Text(
+                                    if (hasAuth) {
+                                        auth?.usernameOrNull()?.let { "Log out from $it" } ?: "Log out"
+                                    } else {
+                                        "Login"
+                                    },
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                        }
+
+                        // Uninstall
+                        OutlinedButton(
+                            shape = RoundedCornerShape(BluejayTokens().radius.md),
+                            onClick = {
+                                Logger.i(TAG, "Uninstall button clicked")
+                                // TODO: Implement uninstall functionality
+                            },
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            contentPadding =
+                                PaddingValues(horizontal = Tokens.SpaceSm, vertical = Tokens.SpaceSm),
+                            colors =
+                                ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error,
+                                ),
+                        ) {
+                            Text(
+                                "Uninstall",
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
                     }
+
+                    // Auth warnings are deliberately not shown as permanent
+                    // red text under the buttons; the login flow and the
+                    // plugin's own pages cover profile selection.
 
                     // Import buttons (shown when plugin has auth)
                     if (hasAuth) {
@@ -754,25 +804,6 @@ fun PluginDetailScene(
                         ) {
                             Text("Import Playlists")
                         }
-                    }
-
-                    // Uninstall button
-                    OutlinedButton(
-                        shape = RoundedCornerShape(BluejayTokens().radius.md),
-                        onClick = {
-                            Logger.i(TAG, "Uninstall button clicked")
-                            // TODO: Implement uninstall functionality
-                        },
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                        colors =
-                            ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error,
-                            ),
-                    ) {
-                        Text("Uninstall")
                     }
 
                     // Plugin settings
