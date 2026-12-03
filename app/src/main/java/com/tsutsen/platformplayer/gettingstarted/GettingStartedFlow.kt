@@ -880,15 +880,15 @@ private fun AuthSourceCard(
                 username?.let { "Logged in as $it" } ?: "Logged in"
             },
         groupPosition = groupPosition,
-        bottomRow = {
+        trailing = {
             if (loggedIn) {
                 TextButton(onClick = onLogout) {
-                    Text(username?.let { "Log out from $it" } ?: "Log out")
+                    Text("Log out", maxLines = 1)
                 }
-                Spacer(Modifier.weight(1f))
             } else {
-                Button(onClick = onLogin) { Text("Login") }
-                Spacer(Modifier.weight(1f))
+                Button(onClick = onLogin) {
+                    Text("Login", maxLines = 1)
+                }
             }
         },
         footer =
