@@ -16,6 +16,13 @@ data class PlayerState(
     /** Plugin that produced [error] (when it's a plugin-side block), for a 'Go to plugin settings' action. */
     val errorPluginId: String? = null,
     val isLoading: Boolean = false,
+    /**
+     * True from the moment a new source starts loading until ExoPlayer renders
+     * its first frame. Unlike [isLoading] (which also covers mid-play
+     * rebuffering), this marks the "new video" window, during which the
+     * surface still displays the previous video's last frame.
+     */
+    val isSourceLoading: Boolean = false,
     val isCompleted: Boolean = false,
     val comments: List<CommentItem> = emptyList(),
     /** Recommended videos for the current video, fetched by PlayerRepository.play(). */

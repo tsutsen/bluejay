@@ -4,6 +4,9 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 fun formatTime(ms: Long): String {
+    // C.TIME_UNSET (and anything else negative) means "not known yet";
+    // formatting it verbatim produced "-12:-55" in the player time row.
+    if (ms < 0) return "--:--"
     val totalSeconds = TimeUnit.MILLISECONDS.toSeconds(ms)
     val hours = totalSeconds / 3600
     val minutes = (totalSeconds % 3600) / 60

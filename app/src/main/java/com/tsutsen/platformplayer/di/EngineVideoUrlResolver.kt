@@ -41,6 +41,7 @@ import com.tsutsen.platformplayer.api.media.platforms.js.models.sources.JSUnMuxV
 import com.tsutsen.platformplayer.api.media.platforms.js.models.sources.JSVideoSourceDescriptor
 import com.tsutsen.platformplayer.api.media.platforms.js.models.sources.JSVideoUrlSource
 import com.tsutsen.platformplayer.api.media.platforms.js.models.sources.JSVideoUrlWidevineSource
+import com.tsutsen.platformplayer.core.data.datasource.ChunkedHttpDataSource
 import com.tsutsen.platformplayer.core.data.repository.ResolutionResult
 import com.tsutsen.platformplayer.core.data.repository.SubtitleSource
 import com.tsutsen.platformplayer.core.data.repository.VideoAudioTrack
@@ -315,9 +316,12 @@ class EngineVideoUrlResolver
 
         /**
          * The video source [resolveUnmuxedVideoSource] actually loads: the
-         * one closest to the configured default resolution ("Auto" = the
-         * plugin's first/best). Distance ties go to the lower height (never
-         * silently exceed the default), then original dubs, then bitrate.
+         * one closest to the configured default resolution. "Auto" targets
+         * [AUTO_MAX_HEIGHT] (1080p) rather than the plugin's first/best
+         * source: unmuxed streams have no ABR to correct a bad initial pick,
+         * and a 4K/VP9 source on a mobile link rebuffers forever.
+         * Distance ties go to the lower height (never silently exceed the
+         * default), then original dubs, then bitrate.
          */
         private fun pickUnmuxedVideoSource(video: JSUnMuxVideoSourceDescriptor): IVideoUrlSource? {
             val sources =
@@ -327,9 +331,9 @@ class EngineVideoUrlResolver
             if (sources.isEmpty()) return null
             val defaultHeight =
                 SettingsRepositoryImpl.instance.preferences.value.defaultVideoResolution.removeSuffix("p").toIntOrNull()
-            if (defaultHeight == null) return sources.first()
+            val targetHeight = defaultHeight ?: AUTO_MAX_HEIGHT
             return sources.minWith(
-                compareBy<IVideoUrlSource> { kotlin.math.abs(it.height - defaultHeight) }
+                compareBy<IVideoUrlSource> { kotlin.math.abs(it.height - targetHeight) }
                     .thenBy { it.height }
                     .thenByDescending { it.original }
                     .thenByDescending { it.bitrate },
@@ -622,8 +626,7 @@ class EngineVideoUrlResolver
                     val videoUrl = source.getVideoUrl()
                     Log.i(TAG, "Creating Progressive MediaSource (Widevine DRM) for URL: $videoUrl")
                     val drmCallback = buildDrmCallback(source, httpDataSourceFactory)
-                    ProgressiveMediaSource
-                        .Factory(httpDataSourceFactory)
+                    progressiveMediaSourceFactory(httpDataSourceFactory)
                         .setDrmSessionManagerProvider { DefaultDrmSessionManager.Builder().setMultiSession(true).build(drmCallback) }
                         .createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)))
                 }
@@ -715,8 +718,7 @@ class EngineVideoUrlResolver
 
                     if (videoUrl != null) {
                         Log.i(TAG, "Creating Progressive MediaSource for video URL: $videoUrl")
-                        ProgressiveMediaSource
-                            .Factory(httpDataSourceFactory)
+                        progressiveMediaSourceFactory(httpDataSourceFactory)
                             .createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)))
                     } else {
                         Log.w(TAG, "VideoUrl source has no URL")
@@ -729,6 +731,18 @@ class EngineVideoUrlResolver
                     null
                 }
             }
+
+        /**
+         * Progressive (single-file) streams go through [ChunkedHttpDataSource]:
+         * YouTube throttles one long-lived response after a few megabytes,
+         * while a fresh connection — even to the same signed URL — runs at
+         * full speed. Rotating the connection every 2 MB avoids the stall.
+         * DASH/HLS manifests are left alone (they are short or segmented).
+         */
+        private fun progressiveMediaSourceFactory(
+            httpDataSourceFactory: DefaultHttpDataSource.Factory,
+        ): ProgressiveMediaSource.Factory =
+            ProgressiveMediaSource.Factory(ChunkedHttpDataSource.Factory(httpDataSourceFactory))
 
         private fun buildDrmCallback(
             source: IWidevineSource,
@@ -754,8 +768,7 @@ class EngineVideoUrlResolver
                     val audioUrl = source.getAudioUrl()
                     Log.i(TAG, "Creating Progressive MediaSource (Widevine DRM) for audio URL: $audioUrl")
                     val drmCallback = buildDrmCallback(source, httpDataSourceFactory)
-                    ProgressiveMediaSource
-                        .Factory(httpDataSourceFactory)
+                    progressiveMediaSourceFactory(httpDataSourceFactory)
                         .setDrmSessionManagerProvider { DefaultDrmSessionManager.Builder().setMultiSession(true).build(drmCallback) }
                         .createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
                 }
@@ -773,8 +786,7 @@ class EngineVideoUrlResolver
 
                     if (audioUrl != null) {
                         Log.i(TAG, "Creating Progressive MediaSource for audio URL: $audioUrl")
-                        ProgressiveMediaSource
-                            .Factory(httpDataSourceFactory)
+                        progressiveMediaSourceFactory(httpDataSourceFactory)
                             .createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
                     } else {
                         Log.w(TAG, "AudioUrl source has no URL")
@@ -817,4 +829,12 @@ class EngineVideoUrlResolver
                     null
                 }
             }
+
+        private companion object {
+            /**
+             * Height "Auto" targets for unmuxed streams. Higher sources (4K
+             * VP9) are several times the bitrate and stall on mobile links.
+             */
+            const val AUTO_MAX_HEIGHT = 1080
+        }
     }

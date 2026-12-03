@@ -291,6 +291,11 @@ class PlayerRepositoryImpl(
         _playerState.update {
             it.copy(
                 isLoading = true,
+                // The surface keeps the previous video's last frame until the
+                // new source renders its first one; the UI draws a loading
+                // cover over it for exactly that window (see
+                // onRenderedFirstFrame in PlayerListeners).
+                isSourceLoading = true,
                 error = null,
                 // A new video starts without the previous one's extras.
                 comments = emptyList(),

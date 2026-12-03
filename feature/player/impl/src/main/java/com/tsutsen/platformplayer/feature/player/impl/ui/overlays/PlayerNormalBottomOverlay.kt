@@ -243,7 +243,14 @@ internal fun PlayerNormalBottomOverlay(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = stringResource(R.string.player_time_position, formatTime(effectivePositionMs), formatTime(durationMs)),
+                    text =
+                        stringResource(
+                            R.string.player_time_position,
+                            formatTime(effectivePositionMs),
+                            // Duration is unknown while the container is still
+                            // being parsed; don't print a bogus number.
+                            if (durationMs > 0) formatTime(durationMs) else "--:--",
+                        ),
                     color = Color.White,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                 )
