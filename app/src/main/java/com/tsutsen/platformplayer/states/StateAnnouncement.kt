@@ -410,7 +410,12 @@ class StateAnnouncement {
 
         StateApp.instance.scopeOrNull?.launch(Dispatchers.IO) {
             val plugin = StatePlugins.instance.getPlugin(id) ?: return@launch;
-            val update = StatePlugins.instance.checkForUpdates(plugin.config) ?: return@launch;
+            val update = try {
+                StatePlugins.instance.checkForUpdates(plugin.config)
+            } catch (e: Throwable) {
+                Logger.e("StateAnnouncement", "Failed to fetch changelog for [${plugin.config.name}]", e)
+                null
+            } ?: return@launch;
             withContext(Dispatchers.Main) {
                 showPluginChangelog(context, update);
             }

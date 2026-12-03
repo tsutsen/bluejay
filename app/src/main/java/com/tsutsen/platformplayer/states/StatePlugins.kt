@@ -148,7 +148,15 @@ class StatePlugins {
                 continue
             }
 
-            val newConfig = checkForUpdates(availableClient.config);
+            // One source's network failure must not abort the other plugins'
+            // checks (the old blanket try/catch is now per plugin).
+            val newConfig =
+                try {
+                    checkForUpdates(availableClient.config)
+                } catch (e: Throwable) {
+                    Logger.e(TAG, "Failed to check updates for [${availableClient.config.name}].", e)
+                    null
+                }
             if (newConfig != null) {
                 configs.add(Pair(availableClient.config, newConfig));
                 updatesAvailableFor.add(availableClient.config.id)
@@ -162,30 +170,25 @@ class StatePlugins {
         val sourceUrl = c.sourceUrl ?: return@withContext null;
 
         Logger.i(TAG, "Check for source updates '${c.name}'.");
-        try {
-            val client = ManagedHttpClient.shared;
-            val response = client.get(sourceUrl);
-            Logger.i(TAG, "Downloading source config '$sourceUrl'.");
+        val client = ManagedHttpClient.shared;
+        val response = client.get(sourceUrl);
+        Logger.i(TAG, "Downloading source config '$sourceUrl'.");
 
-            if (!response.isOk || response.body == null) {
-                response.close();
-                return@withContext null;
-            }
+        if (!response.isOk || response.body == null) {
+            response.close();
+            throw IllegalStateException("Update check failed (${response.code})");
+        }
 
-            val configJson = response.body.string();
-            Logger.i(TAG, "Downloaded source config ($sourceUrl):\n${configJson}");
+        val configJson = response.body.string();
+        Logger.i(TAG, "Downloaded source config ($sourceUrl):\n${configJson}");
 
-            val config = SourcePluginConfig.fromJson(configJson);
-            if (config.version <= c.version) {
-                return@withContext null;
-            }
-
-            Logger.i(TAG, "Update is available (config.version=${config.version}, source.config.version=${c.version}).");
-            return@withContext config;
-        } catch (e: Throwable) {
-            Logger.e(TAG, "Failed to check for updates.", e);
+        val config = SourcePluginConfig.fromJson(configJson);
+        if (config.version <= c.version) {
             return@withContext null;
         }
+
+        Logger.i(TAG, "Update is available (config.version=${config.version}, source.config.version=${c.version}).");
+        return@withContext config;
     }
     fun hasUpdateAvailable(c: SourcePluginConfig): Boolean {
         val updatesAvailableMap = _updatesAvailableMap
@@ -292,6 +295,10 @@ class StatePlugins {
     }
     fun updateEmbeddedPlugins(context: Context, subset: List<String>? = null, force: Boolean = false) {
         for(embedded in getEmbeddedSources(context).filter { subset == null || subset.contains(it.key) }) {
+            // A heal owns this plugin until it finishes (it deletes and
+            // recreates the store entry); touching it here would race with it.
+            val healing = synchronized(_healingIds) { _healingIds.contains(embedded.key) }
+            if (healing) continue
             val embeddedConfig = getEmbeddedPluginConfig(context, embedded.value);
             if(embeddedConfig != null) {
                 val existing = getPlugin(embedded.key);
@@ -331,9 +338,17 @@ class StatePlugins {
         _isFirstEmbedUpdate = false;
     }
     fun installMissingEmbeddedPlugins(context: Context) {
-        val plugins = getPlugins();
         for(embedded in getEmbeddedSources(context)) {
-            if(!plugins.any { it.config.id == embedded.key }) {
+            // A heal is deleting/recreating this plugin right now — the store
+            // briefly has no entry, and reinstalling the (unsigned) embedded
+            // copy here would clobber the signed config the heal is fetching.
+            // That race left fresh installs on the embedded version forever
+            // (Youtube 367 while the deploy server already had 380).
+            val healing = synchronized(_healingIds) { _healingIds.contains(embedded.key) }
+            if (healing) continue
+            // Read live per item: the store changes underneath concurrent
+            // install/heal passes, so a snapshot taken up front goes stale.
+            if(getPlugin(embedded.key) == null) {
                 Logger.i(TAG, "Installing missing embedded plugin [${embedded.key}] ${embedded.value}, deleting and reinstalling");
                 val success = instance.installEmbeddedPlugin(context, embedded.value, embedded.key);
                 if(!success)
