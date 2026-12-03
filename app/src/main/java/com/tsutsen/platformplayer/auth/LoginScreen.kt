@@ -20,7 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -82,7 +82,20 @@ fun LoginScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         AppHeader(
-            title = { Text("Login to ${config.name}", style = MaterialTheme.typography.titleLarge) },
+            title = {
+                Column {
+                    Text("Login to ${config.name}", style = MaterialTheme.typography.titleLarge)
+                    config.authentication?.loginWarning?.let { warning ->
+                        Text(
+                            text = warning,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            },
             leading = {
                 IconButton(onClick = {
                     Logger.i(TAG, "Login cancelled by user")
@@ -94,24 +107,6 @@ fun LoginScreen(
             },
         )
         Column(modifier = Modifier.fillMaxSize()) {
-                // Show warning if present
-                config.authentication?.loginWarning?.let { warning ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer
-                        )
-                    ) {
-                        Text(
-                            text = warning,
-                            modifier = Modifier.padding(16.dp),
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                    }
-                }
-
                 // WebView for login
                 AndroidView(
                     factory = { ctx ->
