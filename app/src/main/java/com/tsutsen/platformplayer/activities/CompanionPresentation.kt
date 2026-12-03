@@ -67,6 +67,14 @@ class CompanionPresentation(
     @OptIn(ExperimentalFoundationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        android.util.Log.i(
+            "CompanionScale",
+            "presentation display=${display.displayId} density=${resources.displayMetrics.density} " +
+                "dpi=${resources.displayMetrics.densityDpi} " +
+                "size=${resources.displayMetrics.widthPixels}x${resources.displayMetrics.heightPixels} " +
+                "fontScale=${resources.configuration.fontScale} " +
+                "prefFontScale=${settingsRepository.preferences.value.appearance.fontSizeScale}",
+        )
         // ComposeView (not the internal AndroidComposeView) — the only
         // public Compose host view, and it's a plain View so it can live in
         // a Presentation window.

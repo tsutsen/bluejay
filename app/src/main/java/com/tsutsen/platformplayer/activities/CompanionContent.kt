@@ -39,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.tsutsen.platformplayer.core.data.repository.ChannelRepository
 import com.tsutsen.platformplayer.core.data.repository.HomeRepository
@@ -93,6 +95,25 @@ internal fun CompanionContent(
     val queue by playbackQueueRepository.queue.collectAsState()
     val scope = rememberCoroutineScope()
     val video = playerState.currentVideo
+
+    // Diagnostic for the "bottom screen sometimes looks smaller" reports:
+    // records the density/size the companion actually renders with, and
+    // re-logs whenever the display configuration changes it.
+    val companionDensity = LocalDensity.current
+    val companionConfig = LocalConfiguration.current
+    LaunchedEffect(
+        companionDensity.density,
+        companionConfig.fontScale,
+        companionConfig.screenWidthDp,
+        companionConfig.screenHeightDp,
+    ) {
+        android.util.Log.i(
+            "CompanionScale",
+            "content density=${companionDensity.density} " +
+                "fontScale=${companionConfig.fontScale} " +
+                "screen=${companionConfig.screenWidthDp}x${companionConfig.screenHeightDp}dp",
+        )
+    }
 
     // Brightness changes made from the other screen (gestures there apply
     // to this display through the shared flow) follow for the whole

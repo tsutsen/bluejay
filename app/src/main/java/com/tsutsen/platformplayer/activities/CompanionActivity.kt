@@ -69,6 +69,14 @@ class CompanionActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        android.util.Log.i(
+            "CompanionScale",
+            "activity density=${resources.displayMetrics.density} " +
+                "dpi=${resources.displayMetrics.densityDpi} " +
+                "size=${resources.displayMetrics.widthPixels}x${resources.displayMetrics.heightPixels} " +
+                "fontScale=${resources.configuration.fontScale} " +
+                "prefFontScale=${settingsRepository.preferences.value.appearance.fontSizeScale}",
+        )
         // Register with the bus so MainActivity can dedupe relaunches and
         // finish us when the companion is no longer wanted; registration
         // also clears any stale requestFinish from a previous session.
