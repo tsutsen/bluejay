@@ -10,6 +10,27 @@ data class SourceAuth(val cookieMap: HashMap<String, HashMap<String, String>>? =
         return "(headers: '$headers', cookieString: '$cookieMap', userAgent: '$userAgent')";
     }
 
+    /**
+     * Best-effort display name for the authenticated account. Plugins store
+     * opaque cookies/headers, not a user profile, so this only returns a name
+     * when the source happens to persist one under a common key.
+     */
+    fun usernameOrNull(): String? {
+        val keys =
+            setOf(
+                "username", "userName", "user_name", "USER_NAME", "USERNAME",
+                "displayName", "display_name", "DISPLAY_NAME",
+                "nickname", "nickName", "NICKNAME",
+            )
+        return cookieMap
+            ?.values
+            ?.asSequence()
+            ?.flatMap { it.entries.asSequence() }
+            ?.firstOrNull { it.key in keys }
+            ?.value
+            ?.takeIf { it.isNotBlank() }
+    }
+
     fun toEncrypted(): String{
         return SourceEncrypted.fromDecrypted { serialize() }.toJson();
     }

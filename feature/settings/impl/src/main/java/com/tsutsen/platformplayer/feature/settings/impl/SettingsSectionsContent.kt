@@ -993,7 +993,7 @@ internal fun SectionItems(
  * whose source toggle is off shows its label greyed, the slider still works.
  */
 @Composable
-internal fun SpawnProbabilityCard(
+fun SpawnProbabilityCard(
     enabled: Boolean,
     cut1: Int,
     cut2: Int,

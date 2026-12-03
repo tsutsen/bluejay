@@ -127,7 +127,7 @@ internal fun MultiSelectDialog(
 }
 
 @Composable
-internal fun ChoiceDialog(
+fun ChoiceDialog(
     title: String,
     options: List<Pair<String, String>>,
     selected: String,

@@ -235,8 +235,16 @@ fun PluginBrowserScene(onBack: (() -> Unit)? = null) {
                                         installedPlugins.value
                                             .find { it.id == plugin.id }
                                             ?.let { cfg ->
-                                                StatePlugins.instance
-                                                    .checkForUpdates(cfg)
+                                                val update =
+                                                    try {
+                                                        StatePlugins.instance.checkForUpdates(cfg)
+                                                    } catch (e: Exception) {
+                                                        // Enabling already succeeded — a network
+                                                        // failure here must not revert the switch.
+                                                        Logger.w(TAG, "Update check after enabling ${plugin.name} failed", e)
+                                                        null
+                                                    }
+                                                update
                                                     ?.sourceUrl
                                                     ?.let { url ->
                                                         Logger.i(TAG, "Installing update for newly enabled ${plugin.name}")
@@ -297,6 +305,10 @@ fun PluginDetailScene(
     // screen inside its own overlay; navigating would land on the hidden
     // screen underneath it).
     onLogin: ((SourcePluginConfig) -> Unit)? = null,
+    // "subscriptions" / "playlists": open the import sheet as soon as the
+    // installed, authenticated plugin has loaded (the getting-started flow's
+    // "Load subscriptions/playlists" buttons).
+    initialImportType: String? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -307,6 +319,8 @@ fun PluginDetailScene(
     var isPluginInstalled by remember { mutableStateOf(false) }
     var pluginSettings by remember { mutableStateOf<MutableMap<String, String?>?>(null) }
     var pluginSettingsChanged by remember { mutableStateOf(false) }
+    // Bumped after login/logout so the auth-dependent buttons re-read state.
+    var authVersion by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(configUrl) {
         try {
@@ -422,8 +436,19 @@ fun PluginDetailScene(
                 ) {
                     // Action-button state — the buttons themselves are
                     // rendered at the top, right under the description card.
-                    val descriptor = StatePlugins.instance.getPlugin(config!!.id)
-                    val hasAuth = descriptor?.getAuth() != null
+                    val hasAuth =
+                        remember(config!!.id, authVersion) {
+                            StatePlugins.instance.getPlugin(config!!.id)?.getAuth() != null
+                        }
+                    val auth =
+                        remember(config!!.id, authVersion) {
+                            StatePlugins.instance.getPlugin(config!!.id)?.getAuth()
+                        }
+                    var checkingForUpdates by remember(configUrl) { mutableStateOf(false) }
+                    var installingUpdate by remember(configUrl) { mutableStateOf(false) }
+                    var updateUpToDate by remember(configUrl) { mutableStateOf(false) }
+                    var updateCheckFailed by remember(configUrl) { mutableStateOf(false) }
+                    var pendingUpdate by remember(configUrl) { mutableStateOf<SourcePluginConfig?>(null) }
                     var showImportSheet by remember { mutableStateOf(false) }
                     var importType by remember { mutableStateOf<String?>(null) }
                     var importGeneration by remember { mutableIntStateOf(0) }
@@ -434,6 +459,27 @@ fun PluginDetailScene(
                     var importError by remember { mutableStateOf<String?>(null) }
                     var isImporting by remember { mutableStateOf(false) }
                     var importedCount by remember { mutableIntStateOf(0) }
+                    var initialImportConsumed by remember(configUrl) { mutableStateOf(false) }
+
+                    // Getting-started "Load subscriptions/playlists": open the
+                    // import sheet once the installed plugin and its auth are
+                    // ready (their config loads asynchronously).
+                    LaunchedEffect(config!!.id, hasAuth, initialImportType) {
+                        val type = initialImportType ?: return@LaunchedEffect
+                        if (initialImportConsumed) return@LaunchedEffect
+                        if (!hasAuth || showImportSheet) return@LaunchedEffect
+                        if (type != "subscriptions" && type != "playlists") return@LaunchedEffect
+                        initialImportConsumed = true
+                        importType = type
+                        importItems = emptyList()
+                        importSelected = emptySet()
+                        importTotal = -1
+                        importError = null
+                        importedCount = 0
+                        isImporting = false
+                        importGeneration++
+                        showImportSheet = true
+                    }
 
                     // Header card: name, description, and one secondary
                     // row with version, author and the (clickable)
@@ -494,44 +540,81 @@ fun PluginDetailScene(
                         }
                     }
 
-                    // Update button
+                    // Update button: check → "Up to date!" or a second click
+                    // installs the discovered version.
                     Button(
                         shape = RoundedCornerShape(BluejayTokens().radius.md),
                         onClick = {
                             val c = config ?: return@Button
-                            Logger.i(TAG, "Update button clicked for ${c.name}")
-                            coroutineScope.launch {
-                                try {
-                                    val newConfig = StatePlugins.instance.checkForUpdates(c)
-                                    if (newConfig == null) {
-                                        UIDialogs.toast(context, "${c.name} is up to date (v${c.version})")
-                                    } else {
-                                        UIDialogs.toast(
-                                            context,
-                                            "Update available: ${c.name} v${c.version} -> v${newConfig.version}. Installing...",
-                                        )
+                            val available = pendingUpdate
+                            if (available != null) {
+                                Logger.i(TAG, "Installing update for ${c.name} -> v${available.version}")
+                                installingUpdate = true
+                                coroutineScope.launch {
+                                    try {
                                         StatePlugins.instance.installPlugin(
                                             context,
                                             coroutineScope,
                                             c.sourceUrl!!,
                                         ) { success ->
+                                            installingUpdate = false
                                             if (success) {
-                                                config = newConfig
+                                                config = available
+                                                pendingUpdate = null
+                                                updateUpToDate = true
                                             }
                                         }
+                                    } catch (e: Exception) {
+                                        installingUpdate = false
+                                        Logger.e(TAG, "Update install failed", e)
+                                        UIDialogs.toast(context, "Update failed: ${e.message}")
                                     }
-                                } catch (e: Exception) {
-                                    Logger.e(TAG, "Update check failed", e)
-                                    UIDialogs.toast(context, "Update check failed: ${e.message}")
+                                }
+                            } else {
+                                Logger.i(TAG, "Update button clicked for ${c.name}")
+                                coroutineScope.launch {
+                                    checkingForUpdates = true
+                                    updateUpToDate = false
+                                    updateCheckFailed = false
+                                    pendingUpdate = null
+                                    try {
+                                        val newConfig = StatePlugins.instance.checkForUpdates(c)
+                                        pendingUpdate = newConfig
+                                        updateUpToDate = newConfig == null
+                                    } catch (e: Exception) {
+                                        Logger.e(TAG, "Update check failed", e)
+                                        updateCheckFailed = true
+                                        UIDialogs.toast(context, "Update check failed: ${e.message}")
+                                    } finally {
+                                        checkingForUpdates = false
+                                    }
                                 }
                             }
                         },
+                        enabled = !checkingForUpdates && !installingUpdate,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp),
                     ) {
-                        Text("Check for Updates")
+                        if (checkingForUpdates || installingUpdate) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(Tokens.SpaceSm))
+                        }
+                        Text(
+                            when {
+                                installingUpdate && pendingUpdate != null ->
+                                    "Updating to v${pendingUpdate!!.version}"
+                                checkingForUpdates -> "Checking for updates"
+                                pendingUpdate != null -> "Update to v${pendingUpdate!!.version}"
+                                updateUpToDate -> "Up to date!"
+                                updateCheckFailed -> "Check failed — retry"
+                                else -> "Check for Updates"
+                            },
+                        )
                     }
 
                     // Authentication buttons
@@ -541,21 +624,37 @@ fun PluginDetailScene(
                         Button(
                             shape = RoundedCornerShape(BluejayTokens().radius.md),
                             onClick = {
+                                if (hasAuth) {
+                                    Logger.i(TAG, "Logging out of ${config!!.name} (id: ${config!!.id})")
+                                    try {
+                                        StatePlugins.instance.setPluginAuth(config!!.id, null)
+                                        authVersion++
+                                        StateApp.instance.scope.launch(Dispatchers.IO) {
+                                            StatePlatform.instance.reloadClient(context, config!!.id)
+                                        }
+                                        UIDialogs.toast(context, "Logged out of ${config!!.name}")
+                                    } catch (e: Exception) {
+                                        Logger.e(TAG, "Failed to clear plugin auth", e)
+                                        UIDialogs.toast(context, "Log out failed: ${e.message}")
+                                    }
+                                    return@Button
+                                }
                                 if (onLogin != null) {
                                     onLogin(config!!)
                                     return@Button
                                 }
                                 Logger.i(TAG, "Opening login activity for: ${config!!.name} (id: ${config!!.id})")
                                 try {
-                                    LoginDialog.showLogin(config!!) { auth ->
-                                        if (auth != null) {
+                                    LoginDialog.showLogin(config!!) { result ->
+                                        if (result != null) {
                                             Logger.i(TAG, "Login successful, saving auth for ${config!!.name}")
                                             Logger.i(
                                                 TAG,
-                                                "Auth cookieMap size: ${auth.cookieMap?.size}, headers size: ${auth.headers?.size}",
+                                                "Auth cookieMap size: ${result.cookieMap?.size}, headers size: ${result.headers?.size}",
                                             )
                                             try {
-                                                StatePlugins.instance.setPluginAuth(config!!.id, auth)
+                                                StatePlugins.instance.setPluginAuth(config!!.id, result)
+                                                authVersion++
                                                 Logger.i(TAG, "Auth saved successfully")
                                                 // Enable the plugin if not already enabled
                                                 if (!EnabledClientResolver.isClientEnabled(config!!.id)) {
@@ -590,26 +689,18 @@ fun PluginDetailScene(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                 ),
                         ) {
-                            Text("Login")
-                        }
-
-                        // Show login warning if present
-                        config!!.authentication!!.loginWarning?.let { warning ->
                             Text(
-                                text = warning,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
+                                if (hasAuth) {
+                                    auth?.usernameOrNull()?.let { "Log out from $it" } ?: "Log out"
+                                } else {
+                                    "Login"
+                                },
                             )
                         }
 
-                        // Show additional warnings
-                        config!!.authentication!!.loginWarnings?.forEach { warning ->
-                            Text(
-                                text = warning.text ?: warning.url,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
+                        // Auth warnings are deliberately not shown as permanent
+                        // red text under the button; the login flow and the
+                        // plugin's own pages cover profile selection.
                     }
 
                     // Import buttons (shown when plugin has auth)
