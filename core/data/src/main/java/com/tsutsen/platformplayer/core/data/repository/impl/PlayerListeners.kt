@@ -54,11 +54,15 @@ internal class PlayerEventListener(
     override fun onPlaybackStateChanged(playbackState: Int) {
         Log.i(logTag, "Playback state changed: $playbackState")
         val duration = playerProvider()?.duration ?: 0L
-        state.update {
-            it.copy(
+        state.update { current ->
+            current.copy(
                 isLoading = playbackState == Player.STATE_BUFFERING,
                 isCompleted = playbackState == Player.STATE_ENDED,
-                durationMs = duration,
+                // ExoPlayer reports C.TIME_UNSET until the container is
+                // parsed. Storing that verbatim made the time row render
+                // formatTime(C.TIME_UNSET) → "-12:-55" while loading, so
+                // keep the last known duration (0 for a fresh source).
+                durationMs = duration.takeIf { known -> known > 0 } ?: current.durationMs,
             )
         }
         // LOOP_ONCE: replay the video exactly one more time, then stop.

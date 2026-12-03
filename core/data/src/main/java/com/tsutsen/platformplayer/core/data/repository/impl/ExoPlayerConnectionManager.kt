@@ -66,8 +66,8 @@ internal class ExoPlayerConnectionManager(
                         .setBufferDurationsMs(
                             /* minBufferMs = */ 30_000,
                             /* maxBufferMs = */ 60_000,
-                            /* bufferForPlaybackMs = */ 8_000,
-                            /* bufferForPlaybackAfterRebufferMs = */ 10_000,
+                            /* bufferForPlaybackMs = */ 5_000,
+                            /* bufferForPlaybackAfterRebufferMs = */ 8_000,
                         ).setPrioritizeTimeOverSizeThresholds(true)
                         .build(),
                 ).build()
