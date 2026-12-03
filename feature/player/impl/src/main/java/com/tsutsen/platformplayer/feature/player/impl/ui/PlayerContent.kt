@@ -1,9 +1,12 @@
 package com.tsutsen.platformplayer.feature.player.impl
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -375,6 +378,24 @@ fun PlayerContent(
                     )
                 }
             }
+        }
+
+        // ==================== 1c. New-source loading cover ====================
+        // ExoPlayer keeps the previous video's last frame on the surface until
+        // the new source renders its first one — so switching videos used to
+        // show the old frame under an already-updated UI. Cover it with the
+        // incoming thumbnail. Initial load only: mid-play rebuffering is
+        // state.isLoading, not this, and keeps the current frame visible.
+        AnimatedVisibility(
+            visible = state.isSourceLoading,
+            modifier = videoModifier,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(220)),
+        ) {
+            PlayerSourceLoadingOverlay(
+                thumbnailUrl = state.currentVideo?.thumbnailUrl,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         // ==================== 2. GestureLayer ====================

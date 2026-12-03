@@ -55,6 +55,12 @@ sealed interface PlayerUiState {
         val selectedIndex: Int,
         val error: String?,
         val isLoading: Boolean = false,
+        /**
+         * True while a newly selected video is still loading — the surface
+         * holds the previous video's last frame until the first new frame is
+         * rendered, so the UI shows the thumbnail bounce over it.
+         */
+        val isSourceLoading: Boolean = false,
         val isCompleted: Boolean = false,
         val comments: List<CommentItem> = emptyList(),
         val videoQualities: List<Int> = emptyList(),
@@ -332,6 +338,7 @@ class PlayerViewModel
                                 selectedIndex = playerState.selectedIndex,
                                 error = playerState.error,
                                 isLoading = playerState.isLoading,
+                                isSourceLoading = playerState.isSourceLoading,
                                 isCompleted = playerState.isCompleted,
                                 // Comments/recommendations/chapters live in the shared
                                 // PlayerState — PlayerRepository.play() fetches them for

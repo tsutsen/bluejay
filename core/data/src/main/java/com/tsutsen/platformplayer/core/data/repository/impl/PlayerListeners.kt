@@ -51,6 +51,18 @@ internal class PlayerEventListener(
     var lastPlayingAtMs: Long = 0L
         private set
 
+    /**
+     * True once the video renderer has produced a frame for the media item
+     * currently set. Reset on every item transition, so it can't carry over
+     * from the previous video when a new source is loading.
+     */
+    private var firstFrameSinceSourceSet = false
+
+    override fun onRenderedFirstFrame() {
+        firstFrameSinceSourceSet = true
+        maybeFinishSourceLoad()
+    }
+
     override fun onPlaybackStateChanged(playbackState: Int) {
         Log.i(logTag, "Playback state changed: $playbackState")
         val duration = playerProvider()?.duration ?: 0L
@@ -65,10 +77,35 @@ internal class PlayerEventListener(
                 durationMs = duration.takeIf { known -> known > 0 } ?: current.durationMs,
             )
         }
-        // LOOP_ONCE: replay the video exactly one more time, then stop.
-        if (playbackState == Player.STATE_ENDED) {
-            replayOnceIfArmed()
+        when (playbackState) {
+            Player.STATE_READY -> maybeFinishSourceLoad()
+            Player.STATE_ENDED -> replayOnceIfArmed()
         }
+    }
+
+    /**
+     * Drops the initial-load cover once the new source is actually ready to
+     * play. A rendered first frame alone is not enough: on a slow link the
+     * decoder can put up the first frame while the player still buffers for
+     * tens of seconds, and hiding the cover then reads as "the loading
+     * animation vanished before the video started". Waiting for READY also
+     * guarantees the surface holds a frame of the NEW video, not the old one.
+     *
+     * Audio-only sources (podcasts) never render a video frame, so for them
+     * READY with no video track is the completion signal.
+     */
+    private fun maybeFinishSourceLoad() {
+        if (!state.value.isSourceLoading) return
+        val player = playerProvider() ?: return
+        val playbackState = player.playbackState
+        if (playbackState != Player.STATE_READY && playbackState != Player.STATE_ENDED) return
+        val hasVideoTrack =
+            player.currentTracks.groups.any {
+                it.mediaTrackGroup.type == C.TRACK_TYPE_VIDEO && it.length > 0
+            }
+        if (hasVideoTrack && !firstFrameSinceSourceSet) return
+        Log.i(logTag, "New source ready; clearing source-loading cover")
+        state.update { it.copy(isSourceLoading = false) }
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -226,6 +263,7 @@ internal class PlayerEventListener(
         mediaItem: MediaItem?,
         reason: Int,
     ) {
+        firstFrameSinceSourceSet = false
         Log.i(logTag, "MediaItem transitioned: ${mediaItem?.mediaId}, reason: $reason")
     }
 
