@@ -37,8 +37,6 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.tsutsen.platformplayer.UIDialogs
 import com.tsutsen.platformplayer.api.http.ManagedHttpClient
-import com.tsutsen.platformplayer.api.media.models.channels.IPlatformChannel
-import com.tsutsen.platformplayer.api.media.models.playlists.IPlatformPlaylistDetails
 import com.tsutsen.platformplayer.api.media.platforms.js.JSClient
 import com.tsutsen.platformplayer.api.media.platforms.js.SourcePluginConfig
 import com.tsutsen.platformplayer.auth.LoginDialog
@@ -55,21 +53,12 @@ import com.tsutsen.platformplayer.states.EnabledClientResolver
 import com.tsutsen.platformplayer.states.StateApp
 import com.tsutsen.platformplayer.states.*
 import com.tsutsen.platformplayer.states.StatePlatform
-import com.tsutsen.platformplayer.states.StatePlaylists
 import com.tsutsen.platformplayer.states.StatePlugins
-import com.tsutsen.platformplayer.states.StateSubscriptions
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TAG = "PluginBrowserScene"
-
-// Slow the one-by-one import resolution down (same rule as the legacy app) so
-// large channel lists don't trip the platform's rate limit.
-private const val IMPORT_SLOWDOWN_INDEX = 100
-private const val IMPORT_SLOWDOWN_EVERY = 10
-private const val IMPORT_SLOWDOWN_DELAY_MS = 1000L
 
 data class PluginInfo(
     val id: String,
@@ -81,29 +70,6 @@ data class PluginInfo(
     val isAuthenticated: Boolean = false,
     val iconUrl: String? = null,
 )
-
-// Import item — a raw URL resolved into real details (name, thumbnail, and for
-// playlists the video count) one at a time while the import sheet loads.
-sealed class ImportItem {
-    abstract val url: String
-    abstract val name: String
-    abstract val thumbnail: String?
-}
-
-data class ImportChannel(
-    override val url: String,
-    override val name: String,
-    override val thumbnail: String?,
-    val channel: IPlatformChannel,
-) : ImportItem()
-
-data class ImportPlaylist(
-    override val url: String,
-    override val name: String,
-    override val thumbnail: String?,
-    val videoCount: Int,
-    val details: IPlatformPlaylistDetails,
-) : ImportItem()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -307,10 +273,6 @@ fun PluginDetailScene(
     // screen inside its own overlay; navigating would land on the hidden
     // screen underneath it).
     onLogin: ((SourcePluginConfig) -> Unit)? = null,
-    // "subscriptions" / "playlists": open the import sheet as soon as the
-    // installed, authenticated plugin has loaded (the getting-started flow's
-    // "Load subscriptions/playlists" buttons).
-    initialImportType: String? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -451,37 +413,9 @@ fun PluginDetailScene(
                     var updateUpToDate by remember(configUrl) { mutableStateOf(false) }
                     var updateCheckFailed by remember(configUrl) { mutableStateOf(false) }
                     var pendingUpdate by remember(configUrl) { mutableStateOf<SourcePluginConfig?>(null) }
-                    var showImportSheet by remember { mutableStateOf(false) }
-                    var importType by remember { mutableStateOf<String?>(null) }
-                    var importGeneration by remember { mutableIntStateOf(0) }
-                    var importTotal by remember { mutableIntStateOf(-1) }
-                    var importItems by remember { mutableStateOf<List<ImportItem>>(emptyList()) }
-                    var importSelected by remember { mutableStateOf<Set<String>>(emptySet()) }
-                    var importResolving by remember { mutableStateOf(false) }
-                    var importError by remember { mutableStateOf<String?>(null) }
-                    var isImporting by remember { mutableStateOf(false) }
-                    var importedCount by remember { mutableIntStateOf(0) }
-                    var initialImportConsumed by remember(configUrl) { mutableStateOf(false) }
-
-                    // Getting-started "Load subscriptions/playlists": open the
-                    // import sheet once the installed plugin and its auth are
-                    // ready (their config loads asynchronously).
-                    LaunchedEffect(config!!.id, hasAuth, initialImportType) {
-                        val type = initialImportType ?: return@LaunchedEffect
-                        if (initialImportConsumed) return@LaunchedEffect
-                        if (!hasAuth || showImportSheet) return@LaunchedEffect
-                        if (type != "subscriptions" && type != "playlists") return@LaunchedEffect
-                        initialImportConsumed = true
-                        importType = type
-                        importItems = emptyList()
-                        importSelected = emptySet()
-                        importTotal = -1
-                        importError = null
-                        importedCount = 0
-                        isImporting = false
-                        importGeneration++
-                        showImportSheet = true
-                    }
+                    // "subscriptions" / "playlists" while the import sheet is
+                    // open; null when it is closed.
+                    var importRequest by remember(configUrl) { mutableStateOf<String?>(null) }
 
                     // Header card: name, description, and one secondary
                     // row with version, author and the (clickable)
@@ -556,7 +490,6 @@ fun PluginDetailScene(
                         // Update button: check → "Up to date!" or a second click
                         // installs the discovered version.
                         Button(
-                            shape = RoundedCornerShape(BluejayTokens().radius.md),
                             onClick = {
                                 val c = config ?: return@Button
                                 val available = pendingUpdate
@@ -639,7 +572,6 @@ fun PluginDetailScene(
                         // Login / logout (only for plugins with authentication).
                         if (config!!.authentication != null) {
                             Button(
-                                shape = RoundedCornerShape(BluejayTokens().radius.md),
                                 onClick = {
                                     if (hasAuth) {
                                         Logger.i(TAG, "Logging out of ${config!!.name} (id: ${config!!.id})")
@@ -703,10 +635,6 @@ fun PluginDetailScene(
                                         .fillMaxHeight(),
                                 contentPadding =
                                     PaddingValues(horizontal = Tokens.SpaceSm, vertical = Tokens.SpaceSm),
-                                colors =
-                                    ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                    ),
                             ) {
                                 Text(
                                     if (hasAuth) {
@@ -724,7 +652,6 @@ fun PluginDetailScene(
 
                         // Uninstall
                         OutlinedButton(
-                            shape = RoundedCornerShape(BluejayTokens().radius.md),
                             onClick = {
                                 Logger.i(TAG, "Uninstall button clicked")
                                 // TODO: Implement uninstall functionality
@@ -754,56 +681,43 @@ fun PluginDetailScene(
                     // red text under the buttons; the login flow and the
                     // plugin's own pages cover profile selection.
 
-                    // Import buttons (shown when plugin has auth)
+                    // Import actions share one row (shown when logged in).
                     if (hasAuth) {
-                        Button(
-                            shape = RoundedCornerShape(BluejayTokens().radius.md),
-                            onClick = {
-                                importType = "subscriptions"
-                                importItems = emptyList()
-                                importSelected = emptySet()
-                                importTotal = -1
-                                importError = null
-                                importedCount = 0
-                                isImporting = false
-                                importGeneration++
-                                showImportSheet = true
-                            },
+                        Row(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                            colors =
-                                ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondary,
-                                ),
+                                    .height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
                         ) {
-                            Text("Import Subscriptions")
-                        }
-
-                        Button(
-                            shape = RoundedCornerShape(BluejayTokens().radius.md),
-                            onClick = {
-                                importType = "playlists"
-                                importItems = emptyList()
-                                importSelected = emptySet()
-                                importTotal = -1
-                                importError = null
-                                importedCount = 0
-                                isImporting = false
-                                importGeneration++
-                                showImportSheet = true
-                            },
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                            colors =
-                                ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondary,
-                                ),
-                        ) {
-                            Text("Import Playlists")
+                            Button(
+                                onClick = { importRequest = "subscriptions" },
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                contentPadding =
+                                    PaddingValues(horizontal = Tokens.SpaceSm, vertical = Tokens.SpaceSm),
+                            ) {
+                                Text(
+                                    "Import Subscriptions",
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                            Button(
+                                onClick = { importRequest = "playlists" },
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                contentPadding =
+                                    PaddingValues(horizontal = Tokens.SpaceSm, vertical = Tokens.SpaceSm),
+                            ) {
+                                Text(
+                                    "Import Playlists",
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
                         }
                     }
 
@@ -824,297 +738,13 @@ fun PluginDetailScene(
                         )
                     }
 
-                    // Import sheet (overlay — its buttons live with the other
-                    // actions at the top of the screen).
-                    if (hasAuth && showImportSheet) {
-                            val importSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-                            ModalBottomSheet(
-                                onDismissRequest = { showImportSheet = false },
-                                sheetState = importSheetState,
-                            ) {
-                                LaunchedEffect(importGeneration) {
-                                    importResolving = true
-                                    importError = null
-                                    try {
-                                        val client = StatePlatform.instance.getClient(config!!.id)
-                                        val urls =
-                                            withContext(Dispatchers.IO) {
-                                                when (importType) {
-                                                    "subscriptions" -> {
-                                                        client
-                                                            .getUserSubscriptions()
-                                                            .distinct()
-                                                            .filter { !StateSubscriptions.instance.isSubscribed(it) }
-                                                            .toList()
-                                                    }
-
-                                                    else -> {
-                                                        client.getUserPlaylists().distinct().toList()
-                                                    }
-                                                }
-                                            }
-                                        importTotal = urls.size
-                                        urls.forEachIndexed { index, url ->
-                                            try {
-                                                val item =
-                                                    withContext(Dispatchers.IO) {
-                                                        when (importType) {
-                                                            "subscriptions" -> {
-                                                                val channel =
-                                                                    StatePlatform.instance.getChannelLive(url, false)
-                                                                ImportChannel(
-                                                                    url,
-                                                                    channel.name,
-                                                                    channel.thumbnail,
-                                                                    channel,
-                                                                )
-                                                            }
-
-                                                            else -> {
-                                                                val playlist =
-                                                                    StatePlatform.instance.getPlaylist(url)
-                                                                ImportPlaylist(
-                                                                    url,
-                                                                    playlist.name,
-                                                                    playlist.thumbnail,
-                                                                    playlist.videoCount,
-                                                                    playlist,
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                importItems = importItems + item
-                                            } catch (e: Exception) {
-                                                Logger.w(TAG, "Failed to resolve $url", e)
-                                            }
-                                            if (
-                                                index >= IMPORT_SLOWDOWN_INDEX &&
-                                                index % IMPORT_SLOWDOWN_EVERY == 0
-                                            ) {
-                                                delay(IMPORT_SLOWDOWN_DELAY_MS)
-                                            }
-                                        }
-                                    } catch (e: Exception) {
-                                        Logger.e(TAG, "Failed to load import list", e)
-                                        importError = e.message ?: "Failed to load"
-                                        importTotal = 0
-                                    }
-                                    importResolving = false
-                                }
-
-                                Column(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxSize()
-                                            .padding(bottom = 16.dp),
-                                ) {
-                                    Row(
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = Tokens.SpaceLg, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text =
-                                                if (importTotal == -1) {
-                                                    "Loading…"
-                                                } else {
-                                                    "${importItems.size}/$importTotal"
-                                                },
-                                            style = MaterialTheme.typography.titleMedium,
-                                        )
-                                        if (importResolving) {
-                                            Spacer(Modifier.width(12.dp))
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(16.dp),
-                                                strokeWidth = 2.dp,
-                                            )
-                                        }
-                                        Spacer(Modifier.weight(1f))
-                                        val allSelected =
-                                            importItems.isNotEmpty() &&
-                                                importSelected.size == importItems.size
-                                        TextButton(
-                                            onClick = {
-                                                importSelected =
-                                                    if (allSelected) {
-                                                        emptySet()
-                                                    } else {
-                                                        importItems.map { it.url }.toSet()
-                                                    }
-                                            },
-                                        ) {
-                                            Text(if (allSelected) "Deselect all" else "Select all")
-                                        }
-                                    }
-
-                                    importError?.let { error ->
-                                        Text(
-                                            text = error,
-                                            color = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.padding(horizontal = Tokens.SpaceLg),
-                                        )
-                                    }
-
-                                    if (importTotal == 0 && importError == null) {
-                                        Text(
-                                            text =
-                                                if (importType == "subscriptions") {
-                                                    "You're already subscribed to all of the plugin's channels"
-                                                } else {
-                                                    "No playlists found"
-                                                },
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            modifier = Modifier.padding(horizontal = Tokens.SpaceLg),
-                                        )
-                                    }
-
-                                    LazyColumn(modifier = Modifier.weight(1f)) {
-                                        items(importItems, key = { it.url }) { item ->
-                                            val checked = item.url in importSelected
-                                            Row(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        // The whole row toggles selection;
-                                                        // the checkbox is just its indicator.
-                                                        .clickable {
-                                                            importSelected =
-                                                                if (checked) {
-                                                                    importSelected - item.url
-                                                                } else {
-                                                                    importSelected + item.url
-                                                                }
-                                                        }
-                                                        .padding(
-                                                            horizontal = Tokens.SpaceLg,
-                                                            vertical = 4.dp,
-                                                        ),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Checkbox(
-                                                    checked = checked,
-                                                    onCheckedChange = null,
-                                                )
-                                                if (item.thumbnail != null) {
-                                                    AsyncImage(
-                                                        model = item.thumbnail,
-                                                        contentDescription = null,
-                                                        modifier =
-                                                            Modifier
-                                                                .size(Tokens.AvatarMd)
-                                                                .padding(start = Tokens.SpaceSm)
-                                                                .clip(RoundedCornerShape(BluejayTokens().radius.sm)),
-                                                        contentScale = ContentScale.Crop,
-                                                    )
-                                                }
-                                                Column(
-                                                    modifier =
-                                                        Modifier
-                                                            .weight(1f)
-                                                            .padding(start = 8.dp),
-                                                ) {
-                                                    Text(
-                                                        text = item.name,
-                                                        style = MaterialTheme.typography.bodyLarge,
-                                                    )
-                                                    if (item is ImportPlaylist) {
-                                                        Text(
-                                                            text =
-                                                                "${item.videoCount} ${
-                                                                    if (item.videoCount == 1) {
-                                                                        "video"
-                                                                    } else {
-                                                                        "videos"
-                                                                    }
-                                                                }",
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color =
-                                                                MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = Tokens.SpaceLg, end = Tokens.SpaceLg, top = 8.dp),
-                                    ) {
-                                        Spacer(Modifier.weight(1f))
-                                        TextButton(onClick = { showImportSheet = false }) {
-                                            Text("Cancel")
-                                        }
-                                        Button(
-                                            onClick = {
-                                                isImporting = true
-                                                importedCount = 0
-                                                val toImport =
-                                                    importItems.filter { it.url in importSelected }
-                                                coroutineScope.launch {
-                                                    var success = 0
-                                                    withContext(Dispatchers.IO) {
-                                                        for (item in toImport) {
-                                                            try {
-                                                                when (item) {
-                                                                    is ImportChannel -> {
-                                                                        StateSubscriptions.instance.addSubscription(
-                                                                            item.channel,
-                                                                        )
-                                                                    }
-
-                                                                    is ImportPlaylist -> {
-                                                                        StatePlaylists.instance.createOrUpdatePlaylist(
-                                                                            item.details.toPlaylist(),
-                                                                            true,
-                                                                        )
-                                                                    }
-                                                                }
-                                                                success++
-                                                            } catch (e: Exception) {
-                                                                Logger.e(
-                                                                    TAG,
-                                                                    "Failed to import ${item.url}",
-                                                                    e,
-                                                                )
-                                                            }
-                                                            importedCount = success
-                                                        }
-                                                    }
-                                                    isImporting = false
-                                                    showImportSheet = false
-                                                    val noun =
-                                                        if (importType == "playlists") {
-                                                            "playlist"
-                                                        } else {
-                                                            "subscription"
-                                                        }
-                                                    UIDialogs.toast(
-                                                        context,
-                                                        "Imported $success $noun${
-                                                            if (success == 1) "" else "s"
-                                                        }",
-                                                    )
-                                                }
-                                            },
-                                            enabled = importSelected.isNotEmpty() && !isImporting,
-                                        ) {
-                                            Text(
-                                                if (isImporting) {
-                                                    "Importing $importedCount/${importSelected.size}…"
-                                                } else {
-                                                    "Import (${importSelected.size})"
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    importRequest?.let { type ->
+                        PluginImportSheet(
+                            config = config!!,
+                            importType = type,
+                            onDismiss = { importRequest = null },
+                        )
+                    }
                 }
             }
         }
