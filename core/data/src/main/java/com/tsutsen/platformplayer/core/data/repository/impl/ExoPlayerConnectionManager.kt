@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.text.TextRenderer
@@ -55,7 +56,21 @@ internal class ExoPlayerConnectionManager(
             ExoPlayer
                 .Builder(context)
                 .setHandleAudioBecomingNoisy(true)
-                .build()
+                // media3 defaults to a 1 s start cushion and a 50 s ceiling.
+                // 1 s is not enough for a network that can stall for tens of
+                // seconds: playback starts, immediately drains the buffer and
+                // rebuffers. Start with a real cushion and keep a deep buffer.
+                .setLoadControl(
+                    DefaultLoadControl
+                        .Builder()
+                        .setBufferDurationsMs(
+                            /* minBufferMs = */ 30_000,
+                            /* maxBufferMs = */ 60_000,
+                            /* bufferForPlaybackMs = */ 8_000,
+                            /* bufferForPlaybackAfterRebufferMs = */ 10_000,
+                        ).setPrioritizeTimeOverSizeThresholds(true)
+                        .build(),
+                ).build()
         newPlayer.addListener(playerListener)
         newPlayer.addAnalyticsListener(analyticsListener)
         // media3 1.x disables legacy text decoding by default, so
