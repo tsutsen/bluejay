@@ -345,11 +345,29 @@ class StatePlugins {
                     healUnsignedFromSource(context, existing.config.sourceUrl!!, existing.config.id, existing.config.version)
                 }
                 else if(existing == null || (existing.config.version < embeddedConfig.version || (force || FORCE_REINSTALL_EMBEDDED))) {
+                    val wasMissing = existing == null
                     if (existing != null)
                         Logger.i(TAG, "Outdated Embedded plugin [${existing.config.id}] ${existing.config.name} (${existing.config.version} < ${embeddedConfig.version}), reinstalling");
                     else
                         Logger.i(TAG, "Embedded plugin nog installed [${embeddedConfig.id}] ${embeddedConfig.name} (${embeddedConfig.version}), installing");
                     installEmbeddedPlugin(context, embedded.value)
+                    // First launch installs the UNSIGNED embedded copy. Start
+                    // the signed remote update immediately for the default
+                    // source(s) — currently YouTube — instead of waiting for
+                    // the next update pass, so the plugin is usable straight
+                    // away. Other embedded plugins are healed by the normal
+                    // pass, avoiding a first-launch download burst.
+                    val isDefaultSource = _embeddedSourcesDefault?.contains(embedded.key) == true
+                    if (wasMissing && isDefaultSource) {
+                        val justInstalled = getPlugin(embedded.key)?.config
+                        if (justInstalled != null &&
+                            justInstalled.scriptSignature.isNullOrBlank() &&
+                            !justInstalled.sourceUrl.isNullOrBlank()
+                        ) {
+                            Logger.i(TAG, "Fresh embedded plugin [${justInstalled.id}] ${justInstalled.name} v${justInstalled.version} is unsigned; updating from ${justInstalled.sourceUrl} in the background");
+                            healUnsignedFromSource(context, justInstalled.sourceUrl!!, justInstalled.id, justInstalled.version)
+                        }
+                    }
                 }
                 else if(existing != null && _isFirstEmbedUpdate) {
                     Logger.i(TAG, "Embedded plugin [${existing.config.id}] ${existing.config.name}, up to date (${existing.config.version} >= ${embeddedConfig.version})");
