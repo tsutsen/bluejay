@@ -5,13 +5,17 @@ import com.tsutsen.platformplayer.Settings
 import com.tsutsen.platformplayer.api.media.Serializer
 import com.tsutsen.platformplayer.api.media.models.contents.IPlatformContent
 import com.tsutsen.platformplayer.api.media.models.video.IPlatformVideo
+import com.tsutsen.platformplayer.api.media.models.video.IPlatformVideoDetails
 import com.tsutsen.platformplayer.api.media.models.video.SerializedPlatformContent
+import com.tsutsen.platformplayer.api.media.models.video.SerializedPlatformVideo
 import com.tsutsen.platformplayer.core.data.repository.SubscriptionRepository
 import com.tsutsen.platformplayer.core.database.dao.HistoryDao
+import com.tsutsen.platformplayer.core.database.dao.HomeFeedCacheDao
 import com.tsutsen.platformplayer.core.database.entity.HistoryEntity
 import com.tsutsen.platformplayer.core.model.Card
 import com.tsutsen.platformplayer.core.model.SubscriptionCreator
 import com.tsutsen.platformplayer.core.model.SubscriptionFeed
+import com.tsutsen.platformplayer.core.model.VideoCard
 import com.tsutsen.platformplayer.logging.Logger
 import com.tsutsen.platformplayer.models.Subscription
 import com.tsutsen.platformplayer.states.EnabledClientResolver
@@ -23,6 +27,7 @@ import com.tsutsen.platformplayer.stores.StringStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -93,6 +98,7 @@ class EngineSubscriptionsRepositoryImpl
     @Inject
     constructor(
         private val historyDao: HistoryDao,
+        private val homeFeedCacheDao: HomeFeedCacheDao,
     ) : SubscriptionRepository {
         // Starts "loading" so the screen shows a spinner from the first
         // frame instead of a momentary empty state. hasMorePages=true from
@@ -171,6 +177,7 @@ class EngineSubscriptionsRepositoryImpl
                     f.loadNextPage()
                     Logger.i(TAG, "Loaded more (total: ${f.items.size})")
                     applyFilters()
+                    enrichDurationsInBackground(f.items)
                     // Only the global feed pages belong in the feed cache —
                     // a per-channel pager's pages must not overwrite it.
                     if (_feed.value.activeCreatorId == null) saveFeedCache(f.items)
@@ -222,6 +229,7 @@ class EngineSubscriptionsRepositoryImpl
                     return@withContext
                 }
                 applyFilters()
+                flow?.let { enrichDurationsInBackground(it.items) }
             }
         }
 
@@ -257,6 +265,73 @@ class EngineSubscriptionsRepositoryImpl
         // must come from the history table.
         @Volatile private var historyByUrl: Map<String, HistoryEntity> = emptyMap()
 
+        // Known video durations (milliseconds) by URL. The subscription feed
+        // can come from the RSS "peek" path, which has no duration at all, and
+        // from channel pages that sometimes omit it. Home-feed cards and
+        // lazily resolved details fill this map so the cards still show the
+        // duration pill.
+        private val durationByUrl = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        private val durationAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        private val durationEnriching = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** Seed [durationByUrl] with the home feed's (unexpired) video stats. */
+        private suspend fun refreshKnownDurations() {
+            try {
+                homeFeedCacheDao.observeValidCache().first().forEach { row ->
+                    row.durationMs?.takeIf { it > 0 }?.let { durationByUrl[row.contentUrl] = it }
+                }
+            } catch (e: Exception) {
+                Logger.w(TAG, "Failed to read home duration cache", e)
+            }
+        }
+
+        /**
+         * Resolve missing durations for the first few cards of the current
+         * page in the background. The plugin's RSS peek items carry
+         * `duration = 0`; a details call gives the real value and also
+         * refreshes the subscription cache entry, so this runs once per URL.
+         */
+        private fun enrichDurationsInBackground(contents: List<IPlatformContent>) {
+            if (!durationEnriching.compareAndSet(false, true)) return
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val targets =
+                        contents
+                            .filterIsInstance<IPlatformVideo>()
+                            .filter { it.duration <= 0 && !it.isLive && it.url.isNotBlank() }
+                            .filter {
+                                durationByUrl[it.url] == null && durationAttempted.add(it.url)
+                            }
+                            .take(10)
+                    var changed = false
+                    for (video in targets) {
+                        try {
+                            val details =
+                                StatePlatform.instance
+                                    .getContentDetails(video.url)
+                                    .await() as? IPlatformVideoDetails
+                            if (details != null && details.duration > 0) {
+                                durationByUrl[video.url] = details.duration * 1000
+                                // Persist for the next feed load (the RSS
+                                // cache row is the same URL).
+                                StateCache.instance.cacheContent(
+                                    SerializedPlatformVideo.fromVideo(details),
+                                    doUpdate = true,
+                                )
+                                changed = true
+                            }
+                        } catch (e: Exception) {
+                            Logger.w(TAG, "Failed to resolve duration for ${video.url}", e)
+                        }
+                        delay(250)
+                    }
+                    if (changed) applyFilters()
+                } finally {
+                    durationEnriching.set(false)
+                }
+            }
+        }
+
         private suspend fun reload(updated: Boolean) {
             // Demo mode: simulated feed, no engine calls, no cache write.
             if (com.tsutsen.platformplayer.demo.DemoContent.demoModeEnabled()) {
@@ -276,6 +351,7 @@ class EngineSubscriptionsRepositoryImpl
             }
             withContext(Dispatchers.IO) {
                 historyByUrl = historyDao.observeAll().first().associateBy { it.contentUrl }
+                refreshKnownDurations()
                 // Cache-first on the initial load (not pull-to-refresh): paint
                 // the last feed immediately (stale included), refresh in
                 // background, replace when fresh data lands.
@@ -309,6 +385,7 @@ class EngineSubscriptionsRepositoryImpl
                 }
                 cachedItems = null
                 applyFilters()
+                flow?.let { enrichDurationsInBackground(it.items) }
                 runPendingLoadMore()
             }
         }
@@ -321,6 +398,7 @@ class EngineSubscriptionsRepositoryImpl
             // a feed that had more — without it the overdrag gesture stays
             // inert for the whole initial fetch.
             _feed.update { it.copy(items = filteredCards(cached), isLoading = true, hasMorePages = true) }
+            enrichDurationsInBackground(cached)
         }
 
         /** @return the cached feed, stale included (stale-while-revalidate). */
@@ -414,6 +492,7 @@ class EngineSubscriptionsRepositoryImpl
                     return@withContext
                 }
                 applyFilters()
+                flow?.let { enrichDurationsInBackground(it.items) }
             }
         }
 
@@ -539,28 +618,17 @@ class EngineSubscriptionsRepositoryImpl
                     true
                 }
 
-            // Diagnostic for cards missing the duration pill: is it a plain
-            // video the plugin returned without duration, or a live/short/
-            // nested item that legitimately has none?
-            val videos = filtered.filterIsInstance<IPlatformVideo>()
-            val noDuration = videos.filter { it.duration <= 0 }
-            if (noDuration.isNotEmpty()) {
-                Logger.i(
-                    TAG,
-                    "Subs feed durations: ${videos.size - noDuration.size}/${videos.size} videos have one; " +
-                        "${noDuration.size} missing",
-                )
-                noDuration.take(10).forEach { v ->
-                    Logger.i(
-                        TAG,
-                        "  no-duration: '${v.name}' live=${v.isLive} short=${v.isShort} " +
-                            "playbackTime=${v.playbackTime} url=${v.url}",
-                    )
+            // Convert to cards, backfilling durations the plugin omitted
+            // (RSS peek items) from the home cache / lazily resolved details.
+            return EngineCardMapper.toCards(filtered).map { card ->
+                val video = card as? VideoCard
+                val duration = video?.durationMs
+                if (video != null && (duration == null || duration <= 0)) {
+                    durationByUrl[video.url]?.let { video.copy(durationMs = it) } ?: video
+                } else {
+                    card
                 }
             }
-
-            // Convert to Cards
-            return EngineCardMapper.toCards(filtered)
         }
 
         /** Demo mode: publish the deterministic demo page for the current scope. */
