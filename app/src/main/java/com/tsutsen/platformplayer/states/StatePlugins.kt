@@ -170,25 +170,46 @@ class StatePlugins {
         val sourceUrl = c.sourceUrl ?: return@withContext null;
 
         Logger.i(TAG, "Check for source updates '${c.name}'.");
-        val client = ManagedHttpClient.shared;
-        val response = client.get(sourceUrl);
-        Logger.i(TAG, "Downloading source config '$sourceUrl'.");
 
-        if (!response.isOk || response.body == null) {
-            response.close();
-            throw IllegalStateException("Update check failed (${response.code})");
+        // AdGuard VPN / flaky Wi-Fi regularly drops the first connection to
+        // the plugin CDN (the same URL succeeds on the next attempt), so a
+        // single timeout made the UI claim the check failed. Retry transport
+        // failures a few times; HTTP 4xx and parse errors are not retried.
+        var lastError: Throwable? = null
+        for (attempt in 1..3) {
+            try {
+                val response = ManagedHttpClient.shared.get(sourceUrl);
+                Logger.i(TAG, "Downloading source config '$sourceUrl' (attempt $attempt).");
+
+                if (!response.isOk || response.body == null) {
+                    val code = response.code;
+                    response.close();
+                    val error = IllegalStateException("Update check failed ($code)");
+                    if (code in 400..499)
+                        throw error;
+                    lastError = error;
+                } else {
+                    val configJson = response.body.string();
+                    Logger.i(TAG, "Downloaded source config ($sourceUrl):\n${configJson}");
+
+                    val config = SourcePluginConfig.fromJson(configJson);
+                    if (config.version <= c.version) {
+                        return@withContext null;
+                    }
+
+                    Logger.i(TAG, "Update is available (config.version=${config.version}, source.config.version=${c.version}).");
+                    return@withContext config;
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e;
+            } catch (e: java.io.IOException) {
+                lastError = e;
+                Logger.w(TAG, "Update check attempt $attempt/3 failed: ${e.message}");
+                if (attempt < 3) delay(600L * attempt);
+            }
         }
 
-        val configJson = response.body.string();
-        Logger.i(TAG, "Downloaded source config ($sourceUrl):\n${configJson}");
-
-        val config = SourcePluginConfig.fromJson(configJson);
-        if (config.version <= c.version) {
-            return@withContext null;
-        }
-
-        Logger.i(TAG, "Update is available (config.version=${config.version}, source.config.version=${c.version}).");
-        return@withContext config;
+        throw lastError ?: IllegalStateException("Update check failed");
     }
     fun hasUpdateAvailable(c: SourcePluginConfig): Boolean {
         val updatesAvailableMap = _updatesAvailableMap
