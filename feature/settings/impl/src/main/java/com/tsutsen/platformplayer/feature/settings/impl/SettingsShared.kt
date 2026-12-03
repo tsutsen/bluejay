@@ -174,10 +174,10 @@ internal fun subtitleFontLabel(code: String): String =
 
 internal val dualPageNames =
     mapOf(
-        "video" to "Video page",
-        "library" to "Library page",
-        "home" to "Home page",
-        "dash" to "Dash page",
+        "video" to "Video",
+        "library" to "Library",
+        "home" to "Home",
+        "dash" to "Dash",
     )
 
 internal val dualTabNames =

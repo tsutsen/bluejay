@@ -28,13 +28,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.RssFeed
+import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.StayCurrentPortrait
@@ -43,6 +49,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,7 +90,9 @@ import com.tsutsen.platformplayer.core.designsystem.icon.DualScreen
 import com.tsutsen.platformplayer.core.designsystem.theme.BluejayTokens
 import com.tsutsen.platformplayer.core.designsystem.theme.Tokens
 import com.tsutsen.platformplayer.core.model.PlayerControllerActions
+import com.tsutsen.platformplayer.feature.settings.impl.ChoiceDialog
 import com.tsutsen.platformplayer.feature.settings.impl.ControllerBindingPopup
+import com.tsutsen.platformplayer.feature.settings.impl.SpawnProbabilityCard
 import com.tsutsen.platformplayer.states.EnabledClientResolver
 import com.tsutsen.platformplayer.states.StateApp
 import com.tsutsen.platformplayer.states.*
@@ -92,12 +101,13 @@ import com.tsutsen.platformplayer.states.StatePlugins
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * First-launch getting-started flow: welcome → sources → dual screen →
- * controller → done. Mounted full-screen by the app shell while
- * [AppPreferences.gettingStartedCompleted] is false; finishing or skipping
- * persists the flag, so the tour shows only once.
+ * First-launch getting-started flow: welcome → sources → log in →
+ * recommendations → dual screen → controller → done. Mounted full-screen by
+ * the app shell while [AppPreferences.gettingStartedCompleted] is false;
+ * finishing or skipping persists the flag, so the tour shows only once.
  *
  * Every choice persists live (except the source selection, which applies on
  * "Next" because enabling clients initialises their engines). Tapping a
@@ -113,6 +123,7 @@ fun GettingStartedFlow(
 ) {
     var step by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     // Step 1 — sources. The enabled set is filled in once the plugins have
     // loaded: it is derived from the loaded client list, so reading it
@@ -124,6 +135,13 @@ fun GettingStartedFlow(
     // hosted inside the overlay, because navigating the main graph (as the
     // plugin browser does) would land on the hidden screen underneath.
     var loginConfig by remember { mutableStateOf<SourcePluginConfig?>(null) }
+    // Bumped after login/logout so the auth step re-reads plugin auth state.
+    var authVersion by remember { mutableIntStateOf(0) }
+    var authEnabled by remember { mutableStateOf(false) }
+    // Import requested from the auth step: open the plugin's hosted detail
+    // scene with its subscription/playlist import sheet already open.
+    var importSourceUrl by remember { mutableStateOf<String?>(null) }
+    var importType by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(step) {
         if (step == 1 && sources.isEmpty()) {
             // Built-in plugins load shortly after start; poll briefly.
@@ -145,14 +163,23 @@ fun GettingStartedFlow(
     val availableSources =
         remember(sources) { sources.sortedBy { it.name.lowercase() } }
 
-    // Step 2 — dual screen
+    // Step 4 — dual screen
     var dualScreen by remember { mutableStateOf(preferences.dualScreen) }
     var dualPages by remember { mutableStateOf(preferences.dualScreenPages.toSet()) }
 
-    // Step 3 — controller
+    // Step 5 — controller
     var controllerEnabled by remember { mutableStateOf(preferences.controller.enabled) }
     var mappings by remember { mutableStateOf(preferences.controller.mappings.toMap()) }
     var bindingAction by remember { mutableStateOf<PlayerControllerActions.Action?>(null) }
+
+    // Step 3 — recommendations (persisted live).
+    var homebrew by remember { mutableStateOf(preferences.homebrewRecommendations) }
+    var sourcePicks by remember { mutableStateOf(preferences.sourceYoutubeFeed) }
+    var sourceSubscriptions by remember { mutableStateOf(preferences.sourceSubscriptions) }
+    var sourceTopCreators by remember { mutableStateOf(preferences.sourceTopCreators) }
+    var probCut1 by remember { mutableIntStateOf(preferences.probCut1) }
+    var probCut2 by remember { mutableIntStateOf(preferences.probCut2) }
+    var recency by remember { mutableStateOf(preferences.recency) }
 
     // Expressive step transition: fade + slide on each step change.
     val entrance = remember { Animatable(0f) }
@@ -175,6 +202,8 @@ fun GettingStartedFlow(
                 loginConfig = null
             } else {
                 selectedSourceUrl = null
+                importSourceUrl = null
+                importType = null
                 checkedSources = EnabledClientResolver.enabledClientIdSet()
             }
         }
@@ -216,9 +245,73 @@ fun GettingStartedFlow(
                                     if (id in checkedSources) checkedSources - id
                                     else checkedSources + id
                             },
-                            onOpenSettings = { url -> selectedSourceUrl = url },
+                            onOpenSettings = { url ->
+                                selectedSourceUrl = url
+                                importSourceUrl = null
+                                importType = null
+                            },
                         )
-                    2 -> DualScreenStep(
+                    2 -> AuthStep(
+                            sources =
+                                availableSources
+                                    .filter { it.id in checkedSources }
+                                    .filterIsInstance<JSClient>()
+                                    .map { it.config },
+                            enabled = authEnabled,
+                            authVersion = authVersion,
+                            onEnabledChange = { authEnabled = it },
+                            onLogin = { cfg -> loginConfig = cfg },
+                            onLogout = { cfg ->
+                                scope.launch {
+                                    StatePlugins.instance.setPluginAuth(cfg.id, null)
+                                    authVersion++
+                                    withContext(Dispatchers.IO) {
+                                        StatePlatform.instance.reloadClient(context, cfg.id)
+                                    }
+                                }
+                            },
+                            onImport = { cfg, type ->
+                                val url = cfg.sourceUrl ?: return@AuthStep
+                                importSourceUrl = url
+                                importType = type
+                                selectedSourceUrl = url
+                            },
+                        )
+                    3 -> RecommendationsStep(
+                            enabled = homebrew,
+                            onEnabledChange = {
+                                homebrew = it
+                                scope.launch { settingsRepository.setHomebrewRecommendations(it) }
+                            },
+                            sourcePicks = sourcePicks,
+                            onSourcePicksChange = {
+                                sourcePicks = it
+                                scope.launch { settingsRepository.setSourceYoutubeFeed(it) }
+                            },
+                            sourceSubscriptions = sourceSubscriptions,
+                            onSourceSubscriptionsChange = {
+                                sourceSubscriptions = it
+                                scope.launch { settingsRepository.setSourceSubscriptions(it) }
+                            },
+                            sourceTopCreators = sourceTopCreators,
+                            onSourceTopCreatorsChange = {
+                                sourceTopCreators = it
+                                scope.launch { settingsRepository.setSourceTopCreators(it) }
+                            },
+                            cut1 = probCut1,
+                            cut2 = probCut2,
+                            onCutsChange = { a, b ->
+                                probCut1 = a
+                                probCut2 = b
+                                scope.launch { settingsRepository.setProbCuts(a, b) }
+                            },
+                            recency = recency,
+                            onRecencyChange = {
+                                recency = it
+                                scope.launch { settingsRepository.setRecency(it) }
+                            },
+                        )
+                    4 -> DualScreenStep(
                             enabled = dualScreen,
                             pages = dualPages,
                             onEnabledChange = { enabled ->
@@ -230,7 +323,7 @@ fun GettingStartedFlow(
                                 scope.launch { settingsRepository.updateDualScreenPages(pages.toList()) }
                             },
                         )
-                    3 -> ControllerStep(
+                    5 -> ControllerStep(
                             enabled = controllerEnabled,
                             mappings = mappings,
                             onEnabledChange = { enabled ->
@@ -248,7 +341,7 @@ fun GettingStartedFlow(
                             },
                             onRemap = { action -> bindingAction = action },
                         )
-                    4 -> DoneStep()
+                    6 -> DoneStep()
                     }
                 }
             }
@@ -260,13 +353,13 @@ fun GettingStartedFlow(
             back =
                 when (step) {
                     0 -> Pair("Skip setup", onFinished)
-                    4 -> null
+                    6 -> null
                     else -> Pair("Back", { step-- })
                 },
             primary =
                 when (step) {
                     0 -> Pair("First setup", { step = 1 })
-                    4 -> Pair("Done", onFinished)
+                    6 -> Pair("Done", onFinished)
                     else ->
                         Pair("Next", {
                             scope.launch {
@@ -279,8 +372,8 @@ fun GettingStartedFlow(
                 },
         )
 
-        // Progress dots (steps 1..4)
-        if (step in 1..4) {
+        // Progress dots (steps 1..6)
+        if (step in 1..6) {
             Row(
                 modifier =
                     Modifier
@@ -288,8 +381,8 @@ fun GettingStartedFlow(
                         .padding(top = Tokens.SpaceLg),
                 horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceXs),
             ) {
-                repeat(4) { i ->
-                    Dot(active = i < step || step == 4)
+                repeat(6) { i ->
+                    Dot(active = i < step || step == 6)
                 }
             }
         }
@@ -304,8 +397,11 @@ fun GettingStartedFlow(
             PluginDetailScene(
                 configUrl = url,
                 installedPlugins = sources.filterIsInstance<JSClient>().map { it.config },
+                initialImportType = if (url == importSourceUrl) importType else null,
                 onBack = {
                     selectedSourceUrl = null
+                    importSourceUrl = null
+                    importType = null
                     // The detail scene can toggle the plugin's enable state —
                     // resync the flow's selection so "Next" doesn't clobber it.
                     checkedSources = EnabledClientResolver.enabledClientIdSet()
@@ -336,8 +432,11 @@ fun GettingStartedFlow(
                         }
                     }
                     checkedSources = EnabledClientResolver.enabledClientIdSet()
+                    authVersion++
                     loginConfig = null
                     selectedSourceUrl = null
+                    importSourceUrl = null
+                    importType = null
                 },
                 onBack = { loginConfig = null },
             )
@@ -567,6 +666,7 @@ private fun SourceCard(
         iconUrl = StatePlugins.instance.getPluginIconUriOrNull(source.id),
         onClick = onOpenSettings,
         modifier = modifier,
+        weightMainRow = true,
         bottomRow = {
             Switch(checked = checked, onCheckedChange = { onToggle() })
             Spacer(Modifier.weight(1f))
@@ -598,6 +698,12 @@ private fun FlowCard(
     // Controls that get a row of their own below the icon+text row instead
     // of squeezing the middle column (used by the half-width source cards).
     bottomRow: (@Composable RowScope.() -> Unit)? = null,
+    // Extra content below [bottomRow] (full-width rows of actions).
+    footer: (@Composable () -> Unit)? = null,
+    // Stretch the icon+text row so [bottomRow] sits flush at the card's
+    // bottom (only valid when the card is given a bounded height, e.g. the
+    // paired half-width source cards in the grid).
+    weightMainRow: Boolean = false,
 ) {
     Card(
         modifier =
@@ -621,7 +727,10 @@ private fun FlowCard(
                     // With a bottom row, the main row takes all leftover
                     // height so the bottom row sits flush at the card's
                     // bottom (the grid stretches paired cards equal).
-                    .then(if (bottomRow != null) Modifier.weight(1f) else Modifier),
+                    .then(
+                        if (bottomRow != null && weightMainRow) Modifier.weight(1f)
+                        else Modifier
+                    ),
             horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceMd),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -681,9 +790,266 @@ private fun FlowCard(
                 row()
             }
         }
+        footer?.let {
+            Spacer(Modifier.height(Tokens.SpaceSm))
+            it()
+        }
         }
     }
 }
+
+@Composable
+private fun AuthStep(
+    sources: List<SourcePluginConfig>,
+    enabled: Boolean,
+    authVersion: Int,
+    onEnabledChange: (Boolean) -> Unit,
+    onLogin: (SourcePluginConfig) -> Unit,
+    onLogout: (SourcePluginConfig) -> Unit,
+    onImport: (SourcePluginConfig, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        StepHeader(Icons.AutoMirrored.Filled.Login, "Log into your sources?")
+        Spacer(Modifier.height(Tokens.SpaceSm))
+        Text(
+            "Logging in lets a source sync your recommendations, subscriptions and playlists.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(Tokens.SpaceMd))
+        FlowCard(
+            icon = Icons.AutoMirrored.Filled.Login,
+            title = "Authentication",
+            subtitle = "You can log into your sources to sync recommendations and playlists",
+            groupPosition =
+                if (enabled) GroupPosition.First else GroupPosition.Single,
+            trailing = {
+                Switch(checked = enabled, onCheckedChange = onEnabledChange)
+            },
+        )
+        if (enabled) {
+            Spacer(Modifier.height(Tokens.SpaceSm))
+            if (sources.isEmpty()) {
+                Text(
+                    "Enable at least one source on the previous page to log into it.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
+                    sources.forEachIndexed { index, config ->
+                        val auth =
+                            remember(config.id, authVersion) {
+                                StatePlugins.instance.getPlugin(config.id)?.getAuth()
+                            }
+                        AuthSourceCard(
+                            config = config,
+                            auth = auth,
+                            onLogin = { onLogin(config) },
+                            onLogout = { onLogout(config) },
+                            onImport = { type -> onImport(config, type) },
+                            groupPosition = GroupPosition.fromIndex(index, sources.size),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthSourceCard(
+    config: SourcePluginConfig,
+    auth: com.tsutsen.platformplayer.api.media.platforms.js.SourceAuth?,
+    onLogin: () -> Unit,
+    onLogout: () -> Unit,
+    onImport: (String) -> Unit,
+    groupPosition: GroupPosition,
+) {
+    val loggedIn = auth != null
+    val username = auth?.usernameOrNull()
+    FlowCard(
+        icon = Icons.Default.Extension,
+        iconUrl = StatePlugins.instance.getPluginIconUriOrNull(config.id),
+        title = config.name,
+        subtitle =
+            if (!loggedIn) {
+                "Not logged in"
+            } else {
+                username?.let { "Logged in as $it" } ?: "Logged in"
+            },
+        groupPosition = groupPosition,
+        bottomRow = {
+            if (loggedIn) {
+                TextButton(onClick = onLogout) {
+                    Text(username?.let { "Log out from $it" } ?: "Log out")
+                }
+                Spacer(Modifier.weight(1f))
+            } else {
+                Button(onClick = onLogin) { Text("Login") }
+                Spacer(Modifier.weight(1f))
+            }
+        },
+        footer =
+            if (loggedIn) {
+                {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
+                    ) {
+                        OutlinedButton(
+                            onClick = { onImport("subscriptions") },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Load subscriptions", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = { onImport("playlists") },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Load playlists", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            } else {
+                null
+            },
+    )
+}
+
+@Composable
+private fun RecommendationsStep(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    sourcePicks: Boolean,
+    onSourcePicksChange: (Boolean) -> Unit,
+    sourceSubscriptions: Boolean,
+    onSourceSubscriptionsChange: (Boolean) -> Unit,
+    sourceTopCreators: Boolean,
+    onSourceTopCreatorsChange: (Boolean) -> Unit,
+    cut1: Int,
+    cut2: Int,
+    onCutsChange: (Int, Int) -> Unit,
+    recency: String,
+    onRecencyChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showRecency by remember { mutableStateOf(false) }
+    Column(modifier = modifier.fillMaxWidth()) {
+        StepHeader(Icons.Default.RssFeed, "Recommendations")
+        Spacer(Modifier.height(Tokens.SpaceSm))
+        Text(
+            "Build your home feed from the sources you already follow.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(Tokens.SpaceMd))
+        FlowCard(
+            icon = Icons.Default.RssFeed,
+            title = "Homebrew feed",
+            subtitle = "Allows customizable recommendations without logging in",
+            groupPosition =
+                if (enabled) GroupPosition.First else GroupPosition.Single,
+            trailing = {
+                Switch(checked = enabled, onCheckedChange = onEnabledChange)
+            },
+        )
+        if (enabled) {
+            Spacer(Modifier.height(Tokens.SpaceXs))
+            Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
+                FlowCard(
+                    icon = Icons.Default.PlayCircle,
+                    title = "Source picks",
+                    subtitle = "Home feed from your sources",
+                    groupPosition = GroupPosition.Middle,
+                    trailing = {
+                        Switch(checked = sourcePicks, onCheckedChange = onSourcePicksChange)
+                    },
+                )
+                FlowCard(
+                    icon = Icons.Default.Subscriptions,
+                    title = "Subscriptions",
+                    subtitle = "Recent unwatched videos from subscribed channels",
+                    groupPosition = GroupPosition.Middle,
+                    trailing = {
+                        Switch(
+                            checked = sourceSubscriptions,
+                            onCheckedChange = onSourceSubscriptionsChange,
+                        )
+                    },
+                )
+                FlowCard(
+                    icon = Icons.Default.Groups,
+                    title = "Top creators",
+                    subtitle = "Recent unwatched videos from creators you watch most",
+                    groupPosition = GroupPosition.Middle,
+                    trailing = {
+                        Switch(
+                            checked = sourceTopCreators,
+                            onCheckedChange = onSourceTopCreatorsChange,
+                        )
+                    },
+                )
+                SpawnProbabilityCard(
+                    enabled = true,
+                    cut1 = cut1,
+                    cut2 = cut2,
+                    sourceYoutubeFeed = sourcePicks,
+                    sourceSubscriptions = sourceSubscriptions,
+                    sourceTopCreators = sourceTopCreators,
+                    onCutsChange = onCutsChange,
+                )
+                FlowCard(
+                    icon = Icons.Default.History,
+                    title = "Recency",
+                    subtitle = recencyText(recency),
+                    groupPosition = GroupPosition.Last,
+                    onClick = { showRecency = true },
+                    trailing = {
+                        Icon(
+                            Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                )
+            }
+            if (showRecency) {
+                ChoiceDialog(
+                    title = "Recency",
+                    options =
+                        listOf(
+                            "1 week and newer" to "1w",
+                            "1 month and newer" to "1m",
+                            "3 months and newer" to "3m",
+                            "6 months and newer" to "6m",
+                            "1 year and newer" to "1y",
+                            "3 years and newer" to "3y",
+                            "Any time" to "any",
+                        ),
+                    selected = recency,
+                    onSelected = {
+                        onRecencyChange(it)
+                        showRecency = false
+                    },
+                    onDismiss = { showRecency = false },
+                )
+            }
+        }
+    }
+}
+
+private fun recencyText(recency: String): String =
+    when (recency) {
+        "1w" -> "1 week and newer"
+        "1m" -> "1 month and newer"
+        "3m" -> "3 months and newer"
+        "6m" -> "6 months and newer"
+        "1y" -> "1 year and newer"
+        "3y" -> "3 years and newer"
+        else -> "Any time"
+    }
 
 @Composable
 private fun DualScreenStep(
@@ -720,21 +1086,19 @@ private fun DualScreenStep(
             )
             Spacer(Modifier.height(Tokens.SpaceSm))
             Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
-                dualPageIcons.forEach { (id, page) ->
+                dualPageItems.forEachIndexed { index, page ->
                     FlowCard(
-                        icon = page.first,
-                        title = page.second,
+                        icon = page.icon,
+                        title = page.title,
+                        subtitle = page.description,
                         groupPosition =
-                            GroupPosition.fromIndex(
-                                dualPageIcons.keys.indexOf(id),
-                                dualPageIcons.size,
-                            ),
+                            GroupPosition.fromIndex(index, dualPageItems.size),
                         trailing = {
                             Switch(
-                                checked = id in pages,
+                                checked = page.id in pages,
                                 onCheckedChange = {
                                     onPagesChange(
-                                        if (id in pages) pages - id else pages + id
+                                        if (page.id in pages) pages - page.id else pages + page.id
                                     )
                                 },
                             )
@@ -834,11 +1198,23 @@ private fun DoneStep(modifier: Modifier = Modifier) {
     }
 }
 
-private val dualPageIcons: Map<String, Pair<ImageVector, String>> =
-    mapOf(
+private data class DualPage(
+    val id: String,
+    val icon: ImageVector,
+    val title: String,
+    val description: String,
+)
+
+private val dualPageItems =
+    listOf(
         // Dash first: the companion's default page order.
-        "dash" to (Icons.Filled.Dashboard to "Dash page"),
-        "video" to (Icons.Filled.PlayArrow to "Video page"),
-        "library" to (Icons.Filled.QueueMusic to "Library page"),
-        "home" to (Icons.Filled.Home to "Home page"),
+        DualPage(
+            "dash",
+            Icons.Filled.Dashboard,
+            "Dash",
+            "Top creators, playtime, and unfinished content",
+        ),
+        DualPage("video", Icons.Filled.PlayArrow, "Video", "Current video and audio controls"),
+        DualPage("library", Icons.Filled.QueueMusic, "Library", "Pinned playlists for quick access"),
+        DualPage("home", Icons.Filled.Home, "Home", "Recommendations"),
     )
