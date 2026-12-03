@@ -49,7 +49,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,6 +79,7 @@ import com.tsutsen.platformplayer.api.media.platforms.js.JSClient
 import com.tsutsen.platformplayer.api.media.platforms.js.SourcePluginConfig
 import com.tsutsen.platformplayer.auth.LoginScreen
 import com.tsutsen.platformplayer.compose.plugins.PluginDetailScene
+import com.tsutsen.platformplayer.compose.plugins.PluginImportSheet
 import com.tsutsen.platformplayer.core.data.repository.SettingsRepository
 import com.tsutsen.platformplayer.core.datastore.model.AppPreferences
 import com.tsutsen.platformplayer.core.datastore.model.ControllerBinding
@@ -138,10 +138,9 @@ fun GettingStartedFlow(
     // Bumped after login/logout so the auth step re-reads plugin auth state.
     var authVersion by remember { mutableIntStateOf(0) }
     var authEnabled by remember { mutableStateOf(false) }
-    // Import requested from the auth step: open the plugin's hosted detail
-    // scene with its subscription/playlist import sheet already open.
-    var importSourceUrl by remember { mutableStateOf<String?>(null) }
-    var importType by remember { mutableStateOf<String?>(null) }
+    // Import requested from the auth step: the sheet is hosted directly over
+    // the flow (not inside the plugin settings page).
+    var importRequest by remember { mutableStateOf<Pair<SourcePluginConfig, String>?>(null) }
     LaunchedEffect(step) {
         if (step == 1 && sources.isEmpty()) {
             // Built-in plugins load shortly after start; poll briefly.
@@ -202,8 +201,6 @@ fun GettingStartedFlow(
                 loginConfig = null
             } else {
                 selectedSourceUrl = null
-                importSourceUrl = null
-                importType = null
                 checkedSources = EnabledClientResolver.enabledClientIdSet()
             }
         }
@@ -245,11 +242,7 @@ fun GettingStartedFlow(
                                     if (id in checkedSources) checkedSources - id
                                     else checkedSources + id
                             },
-                            onOpenSettings = { url ->
-                                selectedSourceUrl = url
-                                importSourceUrl = null
-                                importType = null
-                            },
+                            onOpenSettings = { url -> selectedSourceUrl = url },
                         )
                     2 -> AuthStep(
                             sources =
@@ -270,12 +263,7 @@ fun GettingStartedFlow(
                                     }
                                 }
                             },
-                            onImport = { cfg, type ->
-                                val url = cfg.sourceUrl ?: return@AuthStep
-                                importSourceUrl = url
-                                importType = type
-                                selectedSourceUrl = url
-                            },
+                            onImport = { cfg, type -> importRequest = cfg to type },
                         )
                     3 -> RecommendationsStep(
                             enabled = homebrew,
@@ -397,11 +385,8 @@ fun GettingStartedFlow(
             PluginDetailScene(
                 configUrl = url,
                 installedPlugins = sources.filterIsInstance<JSClient>().map { it.config },
-                initialImportType = if (url == importSourceUrl) importType else null,
                 onBack = {
                     selectedSourceUrl = null
-                    importSourceUrl = null
-                    importType = null
                     // The detail scene can toggle the plugin's enable state —
                     // resync the flow's selection so "Next" doesn't clobber it.
                     checkedSources = EnabledClientResolver.enabledClientIdSet()
@@ -435,12 +420,21 @@ fun GettingStartedFlow(
                     authVersion++
                     loginConfig = null
                     selectedSourceUrl = null
-                    importSourceUrl = null
-                    importType = null
                 },
                 onBack = { loginConfig = null },
             )
         }
+    }
+
+    // Subscription/playlist import launched from the auth step's source
+    // cards. The sheet overlays the flow directly — no plugin settings page
+    // behind it.
+    importRequest?.let { (cfg, type) ->
+        PluginImportSheet(
+            config = cfg,
+            importType = type,
+            onDismiss = { importRequest = null },
+        )
     }
 
     // Controller key capture (reuses the Settings capture popup)
@@ -898,13 +892,13 @@ private fun AuthSourceCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
                     ) {
-                        OutlinedButton(
+                        Button(
                             onClick = { onImport("subscriptions") },
                             modifier = Modifier.weight(1f),
                         ) {
                             Text("Load subscriptions", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        OutlinedButton(
+                        Button(
                             onClick = { onImport("playlists") },
                             modifier = Modifier.weight(1f),
                         ) {
