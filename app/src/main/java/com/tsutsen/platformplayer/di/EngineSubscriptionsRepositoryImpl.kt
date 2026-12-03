@@ -539,6 +539,26 @@ class EngineSubscriptionsRepositoryImpl
                     true
                 }
 
+            // Diagnostic for cards missing the duration pill: is it a plain
+            // video the plugin returned without duration, or a live/short/
+            // nested item that legitimately has none?
+            val videos = filtered.filterIsInstance<IPlatformVideo>()
+            val noDuration = videos.filter { it.duration <= 0 }
+            if (noDuration.isNotEmpty()) {
+                Logger.i(
+                    TAG,
+                    "Subs feed durations: ${videos.size - noDuration.size}/${videos.size} videos have one; " +
+                        "${noDuration.size} missing",
+                )
+                noDuration.take(10).forEach { v ->
+                    Logger.i(
+                        TAG,
+                        "  no-duration: '${v.name}' live=${v.isLive} short=${v.isShort} " +
+                            "playbackTime=${v.playbackTime} url=${v.url}",
+                    )
+                }
+            }
+
             // Convert to Cards
             return EngineCardMapper.toCards(filtered)
         }
