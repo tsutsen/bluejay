@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+import java.time.OffsetDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -303,15 +304,41 @@ class EngineSubscriptionsRepositoryImpl
             }
 
         /**
+         * Applies a duration/date resolved from a channel page or a details
+         * call. The EARLIER of the RSS and resolved dates wins (premiere
+         * start vs "became available", and bumped RSS dates on edits).
+         * Returns true when something actually changed.
+         */
+        private fun applyVideoStats(
+            url: String,
+            durationSeconds: Long,
+            date: OffsetDateTime?,
+            rssDateMs: Long?,
+        ): Boolean {
+            var changed = false
+            if (durationSeconds > 0) {
+                durationByUrl[url] = durationSeconds * 1000
+                changed = true
+            }
+            val dateMs = date?.toInstant()?.toEpochMilli()?.takeIf { it > 0 }
+            val bestDate = listOfNotNull(rssDateMs, dateMs).minOrNull()
+            if (bestDate != null && publishedByUrl.put(url, bestDate) != bestDate) {
+                changed = true
+            }
+            return changed
+        }
+
+        /**
          * Backfill durations the RSS "peek" path cannot provide.
          *
          * YouTube's Atom feed hard-codes `duration = 0`, but the same video
          * is usually already known locally: every full channel fetch (this
          * app, the channel screen, the home feed) stores the video in the
          * subscription DB cache with its real duration. Read that cache
-         * first, then only ask the plugin for details for genuinely unseen
-         * videos. Details themselves are cached by StatePlatform, so repeats
-         * do not hit the network either.
+         * first. Anything left is grouped by channel and resolved with ONE
+         * channel-page fetch per channel (the page carries durations for all
+         * its newest videos); only videos no page contained fall back to a
+         * per-video details call.
          */
         private fun enrichDurationsInBackground(contents: List<IPlatformContent>) {
             if (!durationEnriching.compareAndSet(false, true)) {
@@ -340,28 +367,102 @@ class EngineSubscriptionsRepositoryImpl
                         if (cached != null && cached.duration > 0) {
                             val rssDate =
                                 video.datetime?.toInstant()?.toEpochMilli()?.takeIf { it > 0 }
-                            val cachedDate =
-                                cached.datetime?.toInstant()?.toEpochMilli()?.takeIf { it > 0 }
-                            val bestDate = listOfNotNull(rssDate, cachedDate).minOrNull()
-                            durationByUrl[video.url] = cached.duration * 1000
-                            if (bestDate != null &&
-                                publishedByUrl.put(video.url, bestDate) != bestDate
+                            if (applyVideoStats(
+                                    video.url,
+                                    cached.duration,
+                                    cached.datetime,
+                                    rssDate,
+                                )
                             ) {
                                 changed = true
                             }
                             // Mark attempted so a later load does not redo the
                             // lookup.
                             durationAttempted.add(video.url)
-                            changed = true
                             fromCache++
                         } else {
                             networkTargets.add(video)
                         }
                     }
 
-                    // Pass 2 — network, only for videos no local cache knows,
-                    // capped per pass to avoid a burst on a big first page.
-                    for (video in networkTargets.take(24)) {
+                    // Pass 2 — one channel-page fetch per affected channel
+                    // instead of one watch-page request per video. The page
+                    // already carries durations for all of that channel's
+                    // newest videos, and caching the whole page makes the
+                    // next reload fully local.
+                    var fromChannel = 0
+                    var channelFetches = 0
+                    val channelGroups = LinkedHashMap<String, MutableList<IPlatformVideo>>()
+                    val withoutChannel = ArrayList<IPlatformVideo>()
+                    for (video in networkTargets) {
+                        val channelUrl = video.author?.url
+                        if (channelUrl.isNullOrBlank()) {
+                            withoutChannel.add(video)
+                        } else {
+                            channelGroups.getOrPut(channelUrl) { ArrayList() }.add(video)
+                        }
+                    }
+
+                    val unresolved = ArrayList<IPlatformVideo>()
+                    for ((channelUrl, videos) in channelGroups) {
+                        // Nothing to gain over a details call for a single
+                        // item, and a channel page is much bigger.
+                        if (videos.size < 2) {
+                            unresolved.addAll(videos)
+                            continue
+                        }
+                        if (channelFetches >= MAX_CHANNEL_FETCHES_PER_PASS) {
+                            unresolved.addAll(videos)
+                            continue
+                        }
+                        val client = EnabledClientResolver.channelClientForUrl(channelUrl)
+                        if (client == null) {
+                            unresolved.addAll(videos)
+                            continue
+                        }
+                        channelFetches++
+                        try {
+                            // type = null is the plugin's Videos tab: the
+                            // same page the feed's full-fetch path uses for
+                            // most plugins. (A mixed tab is not universal.)
+                            val pager =
+                                StatePlatform.instance.getChannelContent(client, channelUrl, null)
+                            val page = pager.getResults()
+                            if (page.isNotEmpty()) {
+                                StateCache.instance.cacheContents(page, doUpdate = true)
+                            }
+                            val byUrl = page.filterIsInstance<IPlatformVideo>().associateBy { it.url }
+                            for (video in videos) {
+                                val hit = byUrl[video.url]
+                                val rssDate =
+                                    video.datetime?.toInstant()?.toEpochMilli()?.takeIf { it > 0 }
+                                if (hit != null && hit.duration > 0) {
+                                    if (applyVideoStats(
+                                            video.url,
+                                            hit.duration,
+                                            hit.datetime,
+                                            rssDate,
+                                        )
+                                    ) {
+                                        changed = true
+                                    }
+                                    durationAttempted.add(video.url)
+                                    fromChannel++
+                                } else {
+                                    unresolved.add(video)
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Logger.w(TAG, "Channel duration fetch failed for $channelUrl", e)
+                            unresolved.addAll(videos)
+                        }
+                        delay(250)
+                    }
+
+                    // Fallback: videos the channel page did not include
+                    // (older items, shorts/live tabs) or channels without a
+                    // client still need one details call each.
+                    for (video in (withoutChannel + unresolved).take(MAX_DETAILS_PER_PASS)) {
                         if (!durationAttempted.add(video.url)) continue
                         // Premieres: the RSS <published>/<updated> time is the
                         // premiere start, while the watch page's date can be
@@ -377,29 +478,26 @@ class EngineSubscriptionsRepositoryImpl
                                     .getContentDetails(video.url)
                                     .await() as? IPlatformVideoDetails
                             if (details != null) {
-                                val detailsDate =
-                                    details.datetime?.toInstant()?.toEpochMilli()?.takeIf { it > 0 }
-                                val bestDate =
-                                    listOfNotNull(rssDate, detailsDate).minOrNull()
-                                if (bestDate != null &&
-                                    publishedByUrl.put(video.url, bestDate) != bestDate
+                                if (applyVideoStats(
+                                        video.url,
+                                        details.duration,
+                                        details.datetime,
+                                        rssDate,
+                                    )
                                 ) {
                                     changed = true
                                 }
                                 if (details.duration > 0) {
-                                    durationByUrl[video.url] = details.duration * 1000
                                     // Persist for the next feed load (the RSS
                                     // cache row is the same URL).
                                     StateCache.instance.cacheContent(
                                         SerializedPlatformVideo.fromVideo(details),
                                         doUpdate = true,
                                     )
-                                    changed = true
-                                }
-                                if (details.duration <= 0) {
+                                    fromDetails++
+                                } else {
                                     Logger.i(TAG, "Details returned no duration for '${video.name}' (${video.url})")
                                 }
-                                fromDetails++
                             }
                         } catch (e: Exception) {
                             // Network/plugin hiccup: don't mark this URL as
@@ -413,8 +511,8 @@ class EngineSubscriptionsRepositoryImpl
                     if (missing.isNotEmpty()) {
                         Logger.i(
                             TAG,
-                            "Duration enrichment: ${missing.size} missing, $fromCache from local cache, " +
-                                "${networkTargets.size} unknown locally, $fromDetails resolved from details",
+                            "Duration enrichment: ${missing.size} missing, $fromCache local, " +
+                                "$fromChannel from $channelFetches channel page(s), $fromDetails from details",
                         )
                     }
                 } finally {
@@ -774,5 +872,16 @@ class EngineSubscriptionsRepositoryImpl
 
         private companion object {
             const val TAG = "EngineSubscriptionsRepository"
+
+            /**
+             * Enrichment budget per background pass. A channel page covers
+             * every feed item of that channel, so a small number of pages
+             * usually fills a whole feed window; anything over the budget is
+             * picked up by a later load (never silently dropped).
+             */
+            const val MAX_CHANNEL_FETCHES_PER_PASS = 8
+
+            /** Details fallback for videos no channel page contained. */
+            const val MAX_DETAILS_PER_PASS = 6
         }
     }
