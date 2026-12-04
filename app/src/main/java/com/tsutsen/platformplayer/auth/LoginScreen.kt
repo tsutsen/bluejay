@@ -107,7 +107,10 @@ fun LoginScreen(
                 }
             },
         )
-        Column(modifier = Modifier.fillMaxSize()) {
+        // Box, not Column: the loading indicator and error text are overlays
+        // on the WebView. In a Column the fillMaxSize WebView consumed all
+        // remaining height and the spinner/error got zero space.
+        Box(modifier = Modifier.fillMaxSize()) {
                 // WebView for login
                 AndroidView(
                     factory = { ctx ->
