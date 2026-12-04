@@ -1,5 +1,6 @@
 package com.tsutsen.platformplayer.feature.settings.impl
 
+import android.os.Build
 import com.tsutsen.platformplayer.core.ui.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +36,8 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -123,6 +126,7 @@ fun ThemesSection(
                         theme = theme,
                         isActive = theme.id == appearance.activeThemeId,
                         isDynamic = theme.dynamicColor ?: appearance.dynamicColor,
+                        dynamicDark = initialPreviewDark,
                         groupPosition =
                             GroupPosition.fromIndex(index + 1, appearance.customThemes.size + 1),
                         onClick = {
@@ -293,12 +297,42 @@ private fun ThemeRow(
     theme: CustomTheme,
     isActive: Boolean,
     isDynamic: Boolean,
+    dynamicDark: Boolean,
     groupPosition: GroupPosition = GroupPosition.Single,
     onClick: () -> Unit,
     onUse: () -> Unit,
     onDelete: () -> Unit,
     onExport: () -> Unit = {},
 ) {
+    // A dynamic theme ignores its stored palette, so preview the real
+    // wallpaper colors when the platform exposes a Material You palette.
+    // Before Android 12 there is none to sample — show a black/white pair
+    // instead of the theme's (unused) custom colors.
+    val dynamicSwatches =
+        if (isDynamic) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val context = LocalContext.current
+                val scheme =
+                    if (dynamicDark) {
+                        dynamicDarkColorScheme(context)
+                    } else {
+                        dynamicLightColorScheme(context)
+                    }
+                listOf(scheme.primary, scheme.secondary, scheme.tertiary)
+            } else {
+                listOf(Color.Black, Color.White)
+            }
+        } else {
+            null
+        }
+    val swatches =
+        dynamicSwatches
+            ?: listOfNotNull(
+                theme.primary.toColor(),
+                theme.secondary?.toColor(),
+                theme.tertiary?.toColor(),
+            )
+
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -326,26 +360,12 @@ private fun ThemeRow(
                 horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceXs),
                 modifier = Modifier.clip(CircleShape),
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(Tokens.SwatchSm)
-                            .background(theme.primary.toColor(), CircleShape),
-                )
-                theme.secondary?.let {
+                swatches.forEach { swatch ->
                     Box(
                         modifier =
                             Modifier
                                 .size(Tokens.SwatchSm)
-                                .background(it.toColor(), CircleShape),
-                    )
-                }
-                theme.tertiary?.let {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(Tokens.SwatchSm)
-                                .background(it.toColor(), CircleShape),
+                                .background(swatch, CircleShape),
                     )
                 }
             }
