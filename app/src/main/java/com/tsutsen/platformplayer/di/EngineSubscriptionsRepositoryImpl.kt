@@ -271,6 +271,10 @@ class EngineSubscriptionsRepositoryImpl
         // lazily resolved details fill this map so the cards still show the
         // duration pill.
         private val durationByUrl = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        // RSS peek rows use <updated> as the upload date, which YouTube bumps
+        // on metadata edits (a year-old video can look "4 days ago"). Details
+        // carry the real publish date; keep it here and prefer it.
+        private val publishedByUrl = java.util.concurrent.ConcurrentHashMap<String, Long>()
         private val durationAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         private val durationEnriching = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -314,17 +318,25 @@ class EngineSubscriptionsRepositoryImpl
                                 StatePlatform.instance
                                     .getContentDetails(video.url, forceRefetch = true)
                                     .await() as? IPlatformVideoDetails
-                            if (details != null && details.duration > 0) {
-                                durationByUrl[video.url] = details.duration * 1000
-                                // Persist for the next feed load (the RSS
-                                // cache row is the same URL).
-                                StateCache.instance.cacheContent(
-                                    SerializedPlatformVideo.fromVideo(details),
-                                    doUpdate = true,
-                                )
-                                changed = true
-                            } else {
-                                Logger.i(TAG, "Details returned no duration for '${video.name}' (${video.url})")
+                            if (details != null) {
+                                details.datetime?.toInstant()?.toEpochMilli()
+                                    ?.takeIf { it > 0 }
+                                    ?.let { ms ->
+                                        if (publishedByUrl.put(video.url, ms) != ms) changed = true
+                                    }
+                                if (details.duration > 0) {
+                                    durationByUrl[video.url] = details.duration * 1000
+                                    // Persist for the next feed load (the RSS
+                                    // cache row is the same URL).
+                                    StateCache.instance.cacheContent(
+                                        SerializedPlatformVideo.fromVideo(details),
+                                        doUpdate = true,
+                                    )
+                                    changed = true
+                                }
+                                if (details.duration <= 0) {
+                                    Logger.i(TAG, "Details returned no duration for '${video.name}' (${video.url})")
+                                }
                             }
                         } catch (e: Exception) {
                             Logger.w(TAG, "Failed to resolve duration for ${video.url}", e)
@@ -627,13 +639,14 @@ class EngineSubscriptionsRepositoryImpl
             // Convert to cards, backfilling durations the plugin omitted
             // (RSS peek items) from the home cache / lazily resolved details.
             return EngineCardMapper.toCards(filtered).map { card ->
-                val video = card as? VideoCard
-                val duration = video?.durationMs
-                if (video != null && (duration == null || duration <= 0)) {
-                    durationByUrl[video.url]?.let { video.copy(durationMs = it) } ?: video
-                } else {
-                    card
+                val video = card as? VideoCard ?: return@map card
+                var result = video
+                publishedByUrl[video.url]?.let { result = result.copy(publishedAt = it) }
+                val duration = result.durationMs
+                if (duration == null || duration <= 0) {
+                    durationByUrl[result.url]?.let { result = result.copy(durationMs = it) }
                 }
+                result
             }
         }
 
