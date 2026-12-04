@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,9 +52,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.isSystemInDarkTheme
 import com.tsutsen.platformplayer.core.datastore.model.AppearancePreferences
 import com.tsutsen.platformplayer.core.datastore.model.CustomTheme
 import com.tsutsen.platformplayer.core.datastore.model.PaletteStyle
+import com.tsutsen.platformplayer.core.datastore.model.ThemeMode
+import com.tsutsen.platformplayer.core.datastore.model.toThemeThumbnails
 import com.tsutsen.platformplayer.core.designsystem.component.BluejayModalBottomSheet
 import com.tsutsen.platformplayer.core.designsystem.component.ColorPicker
 import com.tsutsen.platformplayer.core.designsystem.component.GroupPosition
@@ -75,6 +80,14 @@ fun ThemesSection(
     var editorOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<CustomTheme?>(null) } // null = new theme
     val context = LocalContext.current
+    // The editor starts previewing the app's current mode (light/dark/system)
+    // instead of always light; its Light/Dark cards can switch it while open.
+    val initialPreviewDark =
+        when (appearance.themeMode) {
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK -> true
+            ThemeMode.AUTO -> isSystemInDarkTheme()
+        }
 
     // Import: pick a theme JSON file, validate it and add it to the list.
     val importLauncher =
@@ -119,7 +132,8 @@ fun ThemesSection(
                         onDelete = { viewModel.deleteTheme(theme.id) },
                         onExport = {
                             runCatching { exportTheme(context, theme) }
-                                .onFailure {
+                                .onFailure { error ->
+                                    android.util.Log.e("ThemesSection", "Theme export failed", error)
                                     Toast.makeText(
                                         context,
                                         R.string.theme_export_failed,
@@ -132,25 +146,47 @@ fun ThemesSection(
             }
         }
 
-        ElevatedButton(
-            onClick = {
-                editing = null
-                editorOpen = true
-            },
+        Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
         ) {
-            Icon(Icons.Default.Add, contentDescription = null)
-            Text(stringResource(R.string.settings_new_theme), modifier = Modifier.padding(start = 8.dp))
-        }
+            ElevatedButton(
+                onClick = {
+                    editing = null
+                    editorOpen = true
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null)
+                Text(
+                    stringResource(R.string.settings_new_theme),
+                    modifier = Modifier.padding(start = 8.dp),
+                    maxLines = 1,
+                )
+            }
 
-        ElevatedButton(
-            onClick = {
-                importLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Default.Download, contentDescription = null)
-            Text(stringResource(R.string.theme_import), modifier = Modifier.padding(start = 8.dp))
+            ElevatedButton(
+                onClick = {
+                    importLauncher.launch(
+                        arrayOf(
+                            "application/zip",
+                            "application/x-zip-compressed",
+                            // Legacy single-file JSON exports.
+                            "application/json",
+                            "application/octet-stream",
+                            "text/plain",
+                        ),
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Default.Download, contentDescription = null)
+                Text(
+                    stringResource(R.string.theme_import),
+                    modifier = Modifier.padding(start = 8.dp),
+                    maxLines = 1,
+                )
+            }
         }
     }
 
@@ -161,6 +197,11 @@ fun ThemesSection(
         ) {
             ThemeEditor(
                 initial = editing,
+                initialPreviewDark = initialPreviewDark,
+                defaultThumbnails = appearance.toThemeThumbnails(),
+                defaultFontFamily = appearance.fontFamily,
+                defaultRounding = appearance.uiRounding,
+                defaultDynamicColor = appearance.dynamicColor,
                 onSave = { theme ->
                     viewModel.saveTheme(theme)
                     // Creating or editing an active theme keeps it active.
@@ -174,6 +215,7 @@ fun ThemesSection(
             )
         }
     }
+
 }
 
 /** The always-present "Default" theme entry (Material You / brand colors). */
@@ -237,16 +279,10 @@ private fun DefaultThemeRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (isActive) {
-                Icon(
-                    Icons.Default.Check,
-                    contentDescription = stringResource(R.string.settings_theme_active_theme),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(Tokens.IconMd),
-                )
-            } else {
-                TextButton(onClick = onUse) { Text(stringResource(R.string.settings_theme_use)) }
-            }
+            RadioButton(
+                selected = isActive,
+                onClick = onUse,
+            )
         }
     }
 }
@@ -323,16 +359,6 @@ private fun ThemeRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (isActive) {
-                Icon(
-                    Icons.Default.Check,
-                    contentDescription = stringResource(R.string.settings_theme_active_theme),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(Tokens.IconMd),
-                )
-            } else {
-                TextButton(onClick = onUse) { Text(stringResource(R.string.settings_theme_use)) }
-            }
             IconButton(onClick = onExport) {
                 Icon(
                     Icons.Default.SaveAlt,
@@ -347,6 +373,10 @@ private fun ThemeRow(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            RadioButton(
+                selected = isActive,
+                onClick = onUse,
+            )
         }
     }
 }

@@ -37,6 +37,14 @@
 # kotlinx-serialization plugin generates its own keeps for @Serializable;
 # keep serializers reachable via reflection just in case
 -keep class kotlinx.serialization.** { *; }
+# The reified encode/decode helpers look generated serializers up
+# reflectively. R8 stripped the (private) theme-export envelope's serializer
+# in release ("Serializer for class 'ThemeTransferEnvelope' is not found"),
+# so keep every generated serializer + Companion field reachable.
+-keep class **$$serializer { *; }
+-keepclassmembers class ** {
+    public static ** Companion;
+}
 
 # Javet V8: called via JNI/reflection from native — R8 must not strip or rename
 -keep class com.caoccao.javet.** { *; }

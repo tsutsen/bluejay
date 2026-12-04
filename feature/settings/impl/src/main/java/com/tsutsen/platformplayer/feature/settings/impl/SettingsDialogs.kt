@@ -27,6 +27,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -216,10 +217,14 @@ internal fun ThumbnailTintDialog(
     current: Long?,
     onPick: (Long?) -> Unit,
     onDismiss: () -> Unit,
+    // Reports every draft color so the theme editor's sample thumbnail
+    // previews the pick live; the caller restores [current] on cancel.
+    onPreview: ((Long?) -> Unit)? = null,
 ) {
     // Draft color: nothing commits until Apply, so dragging around in the
-    // picker doesn't close the dialog or overwrite the live setting.
+    // picker doesn't close the dialog or overwrite the saved theme.
     var draft by remember { mutableStateOf(current) }
+    LaunchedEffect(draft) { onPreview?.invoke(draft) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_thumbnail_tint)) },

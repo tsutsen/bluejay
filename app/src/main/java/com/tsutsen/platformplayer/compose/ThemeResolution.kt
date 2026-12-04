@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import java.io.File
 import com.tsutsen.platformplayer.R
 import com.tsutsen.platformplayer.core.datastore.model.AppearancePreferences
 import com.tsutsen.platformplayer.core.datastore.model.CustomTheme
@@ -38,6 +39,21 @@ val AppInterFontFamily =
     )
 
 /**
+ * Loads a user-picked font file (a theme's `customFont`) as a Compose family.
+ * Null when the file is missing or unreadable, so the caller can fall back to
+ * the bundled font choice.
+ */
+fun loadCustomFontFamily(path: String?): FontFamily? =
+    path?.let { p ->
+        val file = File(p)
+        if (!file.isFile) {
+            null
+        } else {
+            runCatching { FontFamily(Font(file)) }.getOrNull()
+        }
+    }
+
+/**
  * The app typography for the user's font choice + size scale. Returns the
  * stock [BluejayTypography] untouched at the defaults; otherwise every style
  * gets the chosen family and a scaled size/lineHeight.
@@ -45,9 +61,11 @@ val AppInterFontFamily =
 fun buildAppTypography(
     fontFamily: FontFamilyPref,
     fontSizeScale: Float,
+    /** User-picked font file; null = use the bundled [fontFamily]. */
+    customFamily: FontFamily? = null,
 ): Typography {
     val fam =
-        when (fontFamily) {
+        customFamily ?: when (fontFamily) {
             // Roboto IS the system default; Open Sans is not bundled — the
             // system sans-serif is the closest available.
             FontFamilyPref.DEFAULT, FontFamilyPref.ROBOTO, FontFamilyPref.OPEN_SANS -> FontFamily.Default

@@ -118,9 +118,6 @@ internal enum class Choice {
     VIDEO_RESOLUTION,
     DOWNLOAD_RESOLUTION,
     RECENCY,
-    FONT,
-    THUMBNAIL_TINT,
-    THUMBNAIL_TINT_BLEND,
 }
 
 /** Canonical defaults — used to decide which subsections deviate. */

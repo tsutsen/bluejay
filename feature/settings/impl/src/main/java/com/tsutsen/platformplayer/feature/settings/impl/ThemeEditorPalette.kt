@@ -2,6 +2,7 @@ package com.tsutsen.platformplayer.feature.settings.impl
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.widget.Toast
 import com.tsutsen.platformplayer.core.ui.R
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -9,6 +10,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +32,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.FontDownload
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RoundedCorner
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -68,10 +75,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tsutsen.platformplayer.core.datastore.model.CustomTheme
+import com.tsutsen.platformplayer.core.datastore.model.FontFamily
 import com.tsutsen.platformplayer.core.datastore.model.PaletteStyle
 import com.tsutsen.platformplayer.core.datastore.model.SurfaceStyle
+import com.tsutsen.platformplayer.core.datastore.model.ThemeThumbnails
 import com.tsutsen.platformplayer.core.designsystem.component.ColorPicker
+import com.tsutsen.platformplayer.core.designsystem.component.GroupPosition
 import com.tsutsen.platformplayer.core.designsystem.component.PresetColorsFeatured
+import com.tsutsen.platformplayer.core.designsystem.component.SettingsOptionCard
+import com.tsutsen.platformplayer.core.designsystem.component.SettingsSliderCard
+import com.tsutsen.platformplayer.core.designsystem.component.SettingsSwitchCard
 import com.tsutsen.platformplayer.core.designsystem.component.PillTabs
 import com.tsutsen.platformplayer.core.designsystem.component.expressiveClickable
 import com.tsutsen.platformplayer.core.designsystem.theme.BluejayTokens
@@ -102,6 +115,11 @@ import kotlin.math.roundToInt
 internal fun ThemeEditor(
     initial: CustomTheme?,
     onSave: (CustomTheme) -> Unit,
+    initialPreviewDark: Boolean = false,
+    defaultThumbnails: ThemeThumbnails = ThemeThumbnails(),
+    defaultFontFamily: FontFamily = FontFamily.DEFAULT,
+    defaultRounding: Int = 100,
+    defaultDynamicColor: Boolean = true,
 ) {
     var name by remember(initial) { mutableStateOf(initial?.name ?: "") }
     var primary by remember(initial) {
@@ -121,6 +139,44 @@ internal fun ThemeEditor(
     // before the theme is ever saved.
     val themeId = remember(initial) { initial?.id ?: UUID.randomUUID().toString() }
     var editSlot by remember { mutableStateOf<String?>(null) }
+    // Which side the app chrome behind the sheet previews. Starts at the
+    // app's current mode and is flipped by the Light/Dark sample cards; it is
+    // never persisted (DraftThemePreview clears it when this leaves
+    // composition).
+    var previewDark by remember { mutableStateOf(initialPreviewDark) }
+    // Thumbnail treatment belongs to the theme; a new theme (or one saved
+    // before this was per-theme) starts from the app's current values so the
+    // look doesn't jump when the editor opens.
+    var thumbnails by remember(initial) {
+        mutableStateOf(initial?.thumbnails ?: defaultThumbnails)
+    }
+    // Font and shape are per-theme too. New/old themes start from the app's
+    // current values, so the editor opens on the look already on screen.
+    var fontFamily by remember(initial) {
+        mutableStateOf(initial?.fontFamily ?: defaultFontFamily)
+    }
+    var uiRounding by remember(initial) {
+        mutableStateOf(initial?.uiRounding ?: defaultRounding)
+    }
+    var dynamicColor by remember(initial) {
+        mutableStateOf(initial?.dynamicColor ?: defaultDynamicColor)
+    }
+    var customFont by remember(initial) { mutableStateOf(initial?.customFont) }
+    var showFontChoice by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    // Fonts are copied into app storage immediately; the theme only stores
+    // the file name, and saved themes embed the bytes on export.
+    val fontPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                val saved = ThemeFontStorage.import(context, themeId, customFont, uri)
+                if (saved != null) {
+                    customFont = saved
+                } else {
+                    Toast.makeText(context, "Could not load that font file", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
 
     // One generated scheme per style, so each swatch square shows what that
     // style actually does with the user's current colors.
@@ -156,8 +212,21 @@ internal fun ThemeEditor(
     DisposableEffect(Unit) {
         onDispose { DraftThemePreview.clear() }
     }
-    LaunchedEffect(draftSchemes) {
-        DraftThemePreview.update(draftSchemes.light, draftSchemes.dark)
+    LaunchedEffect(draftSchemes, fontFamily, uiRounding, dynamicColor, customFont) {
+        DraftThemePreview.update(
+            draftSchemes.light,
+            draftSchemes.dark,
+            fontFamily,
+            uiRounding,
+            dynamicColor,
+            customFont,
+        )
+    }
+    LaunchedEffect(Unit) {
+        // Make the initial side explicit; DraftThemePreview would otherwise
+        // fall back to the app mode (same result, but the sample cards need
+        // to agree with what is on screen).
+        DraftThemePreview.setPreviewDark(previewDark)
     }
 
     Column(
@@ -182,43 +251,57 @@ internal fun ThemeEditor(
         )
 
         if (tab == 0) {
-            Row(
+            // Key colors share one container, like the settings cards.
+            Card(
+                shape = RoundedCornerShape(BluejayTokens().radius.md),
+                colors =
+                    CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceMd),
             ) {
-                ThemeColorSlot(
-                    label = stringResource(R.string.settings_theme_editor_primary),
-                    color = primary,
-                    optional = false,
-                    modifier = Modifier.weight(1f),
-                    onPick = { pickSlot = ThemeSlot.PRIMARY },
-                    onClear = {},
-                )
-                ThemeColorSlot(
-                    label = stringResource(R.string.settings_theme_editor_secondary),
-                    color = secondary,
-                    optional = true,
-                    modifier = Modifier.weight(1f),
-                    onPick = { pickSlot = ThemeSlot.SECONDARY },
-                    onClear = { secondary = null },
-                )
-                ThemeColorSlot(
-                    label = stringResource(R.string.settings_theme_editor_tertiary),
-                    color = tertiary,
-                    optional = true,
-                    modifier = Modifier.weight(1f),
-                    onPick = { pickSlot = ThemeSlot.TERTIARY },
-                    onClear = { tertiary = null },
-                )
-                // Background (surfaces) is the fourth optional key color.
-                ThemeColorSlot(
-                    label = stringResource(R.string.settings_theme_editor_background),
-                    color = background,
-                    optional = true,
-                    modifier = Modifier.weight(1f),
-                    onPick = { pickSlot = ThemeSlot.BACKGROUND },
-                    onClear = { background = null },
-                )
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(Tokens.SpaceMd),
+                    horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceMd),
+                ) {
+                    ThemeColorSlot(
+                        label = stringResource(R.string.settings_theme_editor_primary),
+                        color = primary,
+                        optional = false,
+                        modifier = Modifier.weight(1f),
+                        onPick = { pickSlot = ThemeSlot.PRIMARY },
+                        onClear = {},
+                    )
+                    ThemeColorSlot(
+                        label = stringResource(R.string.settings_theme_editor_secondary),
+                        color = secondary,
+                        optional = true,
+                        modifier = Modifier.weight(1f),
+                        onPick = { pickSlot = ThemeSlot.SECONDARY },
+                        onClear = { secondary = null },
+                    )
+                    ThemeColorSlot(
+                        label = stringResource(R.string.settings_theme_editor_tertiary),
+                        color = tertiary,
+                        optional = true,
+                        modifier = Modifier.weight(1f),
+                        onPick = { pickSlot = ThemeSlot.TERTIARY },
+                        onClear = { tertiary = null },
+                    )
+                    // Background (surfaces) is the fourth optional key color.
+                    ThemeColorSlot(
+                        label = stringResource(R.string.settings_theme_editor_background),
+                        color = background,
+                        optional = true,
+                        modifier = Modifier.weight(1f),
+                        onPick = { pickSlot = ThemeSlot.BACKGROUND },
+                        onClear = { background = null },
+                    )
+                }
             }
 
             Text(
@@ -226,19 +309,30 @@ internal fun ThemeEditor(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Medium,
             )
+            // Half the old size: four fixed swatches instead of full-width
+            // quarters, so the rest of the editor stays above the fold.
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
+                horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceMd),
             ) {
                 PaletteStyle.entries.forEach { option ->
                     PaletteSwatchSquare(
                         scheme = styleSchemes.getValue(option),
                         selected = style == option,
                         onClick = { style = option },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.size(48.dp),
                     )
                 }
             }
+
+            SettingsSwitchCard(
+                icon = Icons.Filled.Palette,
+                title = "Dynamic color",
+                subtitle = "Material You colors from wallpaper",
+                checked = dynamicColor,
+                onCheckedChange = { dynamicColor = it },
+                groupPosition = GroupPosition.Single,
+            )
 
             Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
                 Row(
@@ -266,6 +360,22 @@ internal fun ThemeEditor(
                 )
             }
 
+            // Light/dark previews sit right under contrast, before the
+            // per-surface/thumbnail/font sections.
+            ThemeComponentPreview(
+                primary = primary,
+                secondary = secondary,
+                tertiary = tertiary,
+                background = background,
+                style = style,
+                contrast = contrast,
+                surfaceStyles = surfaceStyles,
+                previewDark = previewDark,
+                onSelectPreview = { dark ->
+                    previewDark = dark
+                    DraftThemePreview.setPreviewDark(dark)
+                },
+            )
         } else {
             Text(
                 text = stringResource(R.string.settings_theme_editor_per_surface_overrides_slots_left_empty_use_the_palette_schem),
@@ -287,18 +397,60 @@ internal fun ThemeEditor(
             }
         }
 
-        ThemeComponentPreview(
-            primary = primary,
-            secondary = secondary,
-            tertiary = tertiary,
-            background = background,
-            style = style,
-            contrast = contrast,
-            surfaceStyles = surfaceStyles,
+        Text(
+            text = "Thumbnails",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+        )
+        ThemeThumbnailsSection(
+            thumbnails = thumbnails,
+            onChange = { thumbnails = it },
+        )
+
+        Text(
+            text = "Font",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
+            SettingsOptionCard(
+                icon = Icons.Filled.TextFields,
+                title = stringResource(R.string.settings_font),
+                subtitle = fontFamilyLabel(fontFamily),
+                onClick = { showFontChoice = true },
+                groupPosition = GroupPosition.First,
+            )
+            SettingsOptionCard(
+                icon = Icons.Filled.FontDownload,
+                title = "Custom font file",
+                subtitle = customFont?.let { customFontLabel(it) } ?: "None — pick a .ttf/.otf",
+                onClick = { fontPicker.launch(arrayOf("*/*")) },
+                groupPosition = GroupPosition.Last,
+            )
+        }
+
+        Text(
+            text = "Shape",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+        )
+        SettingsSliderCard(
+            icon = Icons.Filled.RoundedCorner,
+            title = stringResource(R.string.settings_ui_rounding),
+            subtitle = stringResource(R.string.settings_corner_radius_across_the_app),
+            value = uiRounding.toFloat(),
+            valueRange = 0f..200f,
+            onValueChange = { uiRounding = it.roundToInt() },
+            groupPosition = GroupPosition.Single,
         )
 
         Button(
             onClick = {
+                // The old file is no longer referenced once a bundled family
+                // replaces the custom one; drop it from app storage.
+                if (customFont == null) {
+                    initial?.customFont?.let { ThemeFontStorage.delete(context, it) }
+                }
                 onSave(
                     CustomTheme(
                         id = themeId,
@@ -310,6 +462,11 @@ internal fun ThemeEditor(
                         paletteStyle = style,
                         contrast = contrast,
                         surfaceStyles = surfaceStyles,
+                        thumbnails = thumbnails,
+                        fontFamily = fontFamily,
+                        uiRounding = uiRounding,
+                        dynamicColor = dynamicColor,
+                        customFont = customFont,
                     ),
                 )
             },
@@ -317,6 +474,28 @@ internal fun ThemeEditor(
         ) {
             Text(stringResource(R.string.settings_theme_editor_save))
         }
+    }
+
+    if (showFontChoice) {
+        ChoiceDialog(
+            title = stringResource(R.string.settings_font),
+            options =
+                listOf(
+                    stringResource(R.string.settings_system) to FontFamily.DEFAULT.name,
+                    stringResource(R.string.settings_inter) to FontFamily.INTER.name,
+                    stringResource(R.string.settings_roboto) to FontFamily.ROBOTO.name,
+                    stringResource(R.string.settings_open_sans) to FontFamily.OPEN_SANS.name,
+                ),
+            selected = fontFamily.name,
+            onSelected = { value ->
+                fontFamily = FontFamily.valueOf(value)
+                // Choosing a bundled family turns off the picked file; the
+                // old file is removed when the theme is saved.
+                customFont = null
+                showFontChoice = false
+            },
+            onDismiss = { showFontChoice = false },
+        )
     }
 
     pickSlot?.let { slot ->
@@ -363,6 +542,13 @@ internal fun ThemeEditor(
         )
     }
 }
+
+/** `<themeId>_Electrolize-Regular_1699.ttf` -> "Electrolize-Regular". */
+private fun customFontLabel(name: String): String =
+    name.substringBeforeLast('.')
+        .substringAfter('_')
+        .substringBeforeLast('_')
+        .ifBlank { name }
 
 /**
  * One key color as a tappable swatch: circle + label under it. The plus icon
@@ -798,6 +984,8 @@ internal fun ThemeComponentPreview(
     style: PaletteStyle,
     contrast: Float,
     surfaceStyles: Map<String, SurfaceStyle>,
+    previewDark: Boolean,
+    onSelectPreview: (Boolean) -> Unit,
 ) {
     val schemes =
         remember(primary, secondary, tertiary, background, style, contrast) {
@@ -816,8 +1004,22 @@ internal fun ThemeComponentPreview(
             }
         }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceSm)) {
-        ComponentPreviewCard("Light", schemes.light, skins, Modifier.weight(1f))
-        ComponentPreviewCard("Dark", schemes.dark, skins, Modifier.weight(1f))
+        ComponentPreviewCard(
+            "Light",
+            schemes.light,
+            skins,
+            Modifier.weight(1f),
+            selected = !previewDark,
+            onClick = { onSelectPreview(false) },
+        )
+        ComponentPreviewCard(
+            "Dark",
+            schemes.dark,
+            skins,
+            Modifier.weight(1f),
+            selected = previewDark,
+            onClick = { onSelectPreview(true) },
+        )
     }
 }
 
@@ -832,10 +1034,20 @@ internal fun ComponentPreviewCard(
     scheme: ColorScheme,
     skins: Map<String, SurfaceSkin>,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
 ) {
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalSurfaceSkins provides skins) {
-            Surface(color = scheme.surface, shape = MaterialTheme.shapes.medium, modifier = modifier) {
+            Surface(
+                color = scheme.surface,
+                shape = MaterialTheme.shapes.medium,
+                // Tapping a card previews that side behind the sheet; the
+                // border marks which side is currently on screen.
+                modifier =
+                    if (onClick != null) modifier.expressiveClickable(onClick = onClick) else modifier,
+                border = if (selected) BorderStroke(2.dp, scheme.primary) else null,
+            ) {
                 Column(
                     modifier = Modifier.padding(Tokens.SpaceMd),
                     verticalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),

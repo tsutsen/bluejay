@@ -551,64 +551,6 @@ fun SettingsSectionScreen(
             }
         }
 
-        Choice.FONT -> {
-            loaded?.let {
-                ChoiceDialog(
-                    title = stringResource(R.string.settings_font),
-                    options =
-                        listOf(
-                            stringResource(R.string.settings_system) to "DEFAULT",
-                            stringResource(R.string.settings_inter) to "INTER",
-                            stringResource(R.string.settings_roboto) to "ROBOTO",
-                            stringResource(R.string.settings_open_sans) to "OPEN_SANS",
-                        ),
-                    selected = it.prefs.appearance.fontFamily.name,
-                    onSelected = { value ->
-                        viewModel.setFontFamily(
-                            com.tsutsen.platformplayer.core.datastore.model.FontFamily.valueOf(value),
-                        )
-                        selectedChoice = null
-                    },
-                    onDismiss = { selectedChoice = null },
-                )
-            }
-        }
-
-        Choice.THUMBNAIL_TINT -> {
-            loaded?.let {
-                ThumbnailTintDialog(
-                    current = it.prefs.appearance.thumbnailTintArgb,
-                    onPick = { argb ->
-                        viewModel.setThumbnailTint(argb)
-                        selectedChoice = null
-                    },
-                    onDismiss = { selectedChoice = null },
-                )
-            }
-        }
-
-        Choice.THUMBNAIL_TINT_BLEND -> {
-            loaded?.let {
-                ChoiceDialog(
-                    title = stringResource(R.string.settings_tint_blend_mode),
-                    options =
-                        listOf(
-                            "Wash" to com.tsutsen.platformplayer.core.datastore.model.TintBlendMode.WASH.name,
-                            "Multiply" to com.tsutsen.platformplayer.core.datastore.model.TintBlendMode.MULTIPLY.name,
-                            "Screen" to com.tsutsen.platformplayer.core.datastore.model.TintBlendMode.SCREEN.name,
-                            "Overlay" to com.tsutsen.platformplayer.core.datastore.model.TintBlendMode.OVERLAY.name,
-                            "Soft light" to com.tsutsen.platformplayer.core.datastore.model.TintBlendMode.SOFT_LIGHT.name,
-                            "Color burn" to com.tsutsen.platformplayer.core.datastore.model.TintBlendMode.COLOR_BURN.name,
-                        ),
-                    selected = it.prefs.appearance.thumbnailTintBlendMode,
-                    onSelected = { value ->
-                        viewModel.setThumbnailTintBlendMode(value)
-                        selectedChoice = null
-                    },
-                    onDismiss = { selectedChoice = null },
-                )
-            }
-        }
 
         Choice.PLAYBACK_SPEED -> {
             loaded?.let {

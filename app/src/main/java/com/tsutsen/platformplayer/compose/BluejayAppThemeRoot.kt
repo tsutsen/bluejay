@@ -7,9 +7,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import com.tsutsen.platformplayer.core.data.repository.SettingsRepository
 import com.tsutsen.platformplayer.core.datastore.model.AppPreferences
 import com.tsutsen.platformplayer.core.datastore.model.ThemeMode
+import com.tsutsen.platformplayer.core.datastore.model.toThemeThumbnails
 import com.tsutsen.platformplayer.core.designsystem.theme.BluejayTheme
 import com.tsutsen.platformplayer.core.designsystem.theme.ThemeEngine
 import com.tsutsen.platformplayer.core.ui.LocalThumbnailContrast
@@ -18,6 +20,7 @@ import com.tsutsen.platformplayer.core.ui.LocalThumbnailTint
 import com.tsutsen.platformplayer.core.ui.LocalThumbnailTintBlendMode
 import com.tsutsen.platformplayer.feature.settings.impl.DraftThemePreview
 import com.tsutsen.platformplayer.core.ui.LocalThumbnailTintStrength
+import java.io.File
 
 /**
  * The single deepened theme root shared by both presentation surfaces
@@ -60,36 +63,81 @@ fun BluejayAppThemeRoot(
                 )
             }
         }
-    val appTypography =
-        remember(appearance.fontFamily, appearance.fontSizeScale) {
-            buildAppTypography(appearance.fontFamily, appearance.fontSizeScale)
-        }
-    val surfaceSkins = rememberSurfaceSkins(appearance)
     // Live theme-editor preview: while the editor sheet is open it pushes the
-    // draft scheme here; only the color scheme is overridden — typography and
-    // per-surface skins keep coming from prefs. Read of DraftThemePreview is
-    // snapshot-tracked, so scheme changes recompose the whole tree instantly.
+    // draft scheme/typography/shape here. Everything is snapshot-tracked, so
+    // each change recomposes the whole tree instantly.
+    val previewActive = DraftThemePreview.active
+    // While the editor sheet is open, the Light/Dark sample cards pick the
+    // side the app behind the sheet renders with. Default to the app's own
+    // mode so opening the editor never flips a dark app to light (or vice
+    // versa); the choice is temporary and cleared when the sheet closes.
+    val effectiveDark =
+        if (previewActive) DraftThemePreview.previewDark ?: darkTheme else darkTheme
     val effectiveSchemes =
-        if (DraftThemePreview.active) {
+        if (previewActive) {
             DraftThemePreview.light?.let { l -> DraftThemePreview.dark?.let { d -> l to d } }
         } else {
             customSchemes?.let { it.light to it.dark }
         }
+    // Typography, shape and dynamic color are per-theme too; the editor
+    // previews its draft values over the active theme while the sheet is
+    // open. Font size stays a single app-wide preference.
+    val themeFontFamily = activeTheme?.fontFamily ?: appearance.fontFamily
+    val themeRounding = activeTheme?.uiRounding ?: appearance.uiRounding
+    val themeDynamicColor = activeTheme?.dynamicColor ?: appearance.dynamicColor
+    val effectiveFontFamily =
+        if (previewActive) DraftThemePreview.fontFamily ?: themeFontFamily else themeFontFamily
+    val effectiveRounding =
+        if (previewActive) DraftThemePreview.uiRounding ?: themeRounding else themeRounding
+    val effectiveDynamicColor =
+        if (previewActive) {
+            DraftThemePreview.dynamicColor ?: themeDynamicColor
+        } else {
+            themeDynamicColor
+        }
+    // A theme may carry a user-picked font file; load it from app storage and
+    // fall back to the bundled family when it is missing/unreadable.
+    val context = LocalContext.current
+    val themeCustomFont = activeTheme?.customFont
+    val effectiveCustomFont =
+        if (previewActive) DraftThemePreview.customFont ?: themeCustomFont else themeCustomFont
+    val customFontFamily =
+        remember(effectiveCustomFont) {
+            effectiveCustomFont?.let {
+                loadCustomFontFamily(File(context.filesDir, "theme_fonts/$it").absolutePath)
+            }
+        }
+    val appTypography =
+        remember(effectiveFontFamily, appearance.fontSizeScale, customFontFamily) {
+            buildAppTypography(effectiveFontFamily, appearance.fontSizeScale, customFontFamily)
+        }
+    val surfaceSkins = rememberSurfaceSkins(appearance)
+    // Thumbnail customization is per-theme now: a custom theme carries its
+    // own settings; themes created before that (and the default theme) fall
+    // back to the global AppearancePreferences values.
+    val thumbnails = activeTheme?.thumbnails ?: appearance.toThemeThumbnails()
 
     CompositionLocalProvider(
         // The tint color is normalized opaque: how much mixes in is the
         // strength pref, not whatever alpha an old picker baked in.
-        LocalThumbnailTint provides appearance.thumbnailTintArgb?.let { Color(it).copy(alpha = 1f) },
-        LocalThumbnailTintStrength provides appearance.thumbnailTintStrength,
-        LocalThumbnailTintBlendMode provides appearance.thumbnailTintBlendMode,
-        LocalThumbnailSaturation provides appearance.thumbnailSaturation,
-        LocalThumbnailContrast provides appearance.thumbnailContrast,
+        LocalThumbnailTint provides thumbnails.tintArgb?.let { Color(it).copy(alpha = 1f) },
+        LocalThumbnailTintStrength provides thumbnails.tintStrength,
+        LocalThumbnailTintBlendMode provides thumbnails.tintBlendMode,
+        LocalThumbnailSaturation provides thumbnails.saturation,
+        LocalThumbnailContrast provides thumbnails.contrast,
     ) {
         BluejayTheme(
-            darkTheme = darkTheme,
-            dynamicColor = appearance.dynamicColor,
-            uiRounding = appearance.uiRounding,
-            colorScheme = effectiveSchemes?.let { if (darkTheme) it.first else it.second },
+            darkTheme = effectiveDark,
+            dynamicColor = effectiveDynamicColor,
+            uiRounding = effectiveRounding,
+            // A theme that opts into dynamic color ignores its custom palette;
+            // otherwise the generated pair is (light, dark).
+            colorScheme =
+                if (effectiveDynamicColor) {
+                    null
+                } else {
+                    effectiveSchemes?.let { if (effectiveDark) it.second else it.first }
+                },
             typography = appTypography,
             surfaceSkins = surfaceSkins,
         ) {

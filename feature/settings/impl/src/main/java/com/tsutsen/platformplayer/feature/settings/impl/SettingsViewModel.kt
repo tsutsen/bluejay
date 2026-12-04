@@ -113,50 +113,11 @@ class SettingsViewModel
             }
         }
 
-        /** Appearance > Font. */
-        fun setFontFamily(family: FontFamily) {
-            viewModelScope.launch {
-                val p = _uiState.value as? SettingsUiState.Loaded ?: return@launch
-                settingsRepository.updateAppearance(p.prefs.appearance.copy(fontFamily = family))
-            }
-        }
-
         /** Appearance > Font size scale (1.0 = shipped sizes). */
         fun setFontSizeScale(scale: Float) {
             viewModelScope.launch {
                 val p = _uiState.value as? SettingsUiState.Loaded ?: return@launch
                 settingsRepository.updateAppearance(p.prefs.appearance.copy(fontSizeScale = scale))
-            }
-        }
-
-        /** Appearance > Thumbnail tint (ARGB; null = none). */
-        fun setThumbnailTint(argb: Long?) {
-            viewModelScope.launch { settingsRepository.setThumbnailTint(argb) }
-        }
-
-        /** Appearance > Thumbnails > Tint strength (0..1). */
-        fun setThumbnailTintStrength(strength: Float) {
-            viewModelScope.launch { settingsRepository.setThumbnailTintStrength(strength) }
-        }
-
-        /** Appearance > Thumbnails > Tint blend mode ([TintBlendMode] name). */
-        fun setThumbnailTintBlendMode(mode: String) {
-            viewModelScope.launch { settingsRepository.setThumbnailTintBlendMode(mode) }
-        }
-
-        /** Appearance > Thumbnail desaturation (1 = full color, 0 = grayscale). */
-        fun setThumbnailSaturation(saturation: Float) {
-            viewModelScope.launch {
-                val p = _uiState.value as? SettingsUiState.Loaded ?: return@launch
-                settingsRepository.updateAppearance(p.prefs.appearance.copy(thumbnailSaturation = saturation))
-            }
-        }
-
-        /** Appearance > Thumbnail contrast (1 = neutral, 0 = flat gray, 2 = high contrast). */
-        fun setThumbnailContrast(contrast: Float) {
-            viewModelScope.launch {
-                val p = _uiState.value as? SettingsUiState.Loaded ?: return@launch
-                settingsRepository.updateAppearance(p.prefs.appearance.copy(thumbnailContrast = contrast))
             }
         }
 

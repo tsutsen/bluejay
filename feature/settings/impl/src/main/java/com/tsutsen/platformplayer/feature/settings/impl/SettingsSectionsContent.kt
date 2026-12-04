@@ -141,30 +141,6 @@ internal fun SectionItems(
                         groupPosition = GroupPosition.First,
                     )
                     SettingsSwitchCard(
-                        icon = Icons.Filled.Palette,
-                        title = stringResource(R.string.settings_dynamic_color),
-                        subtitle = stringResource(R.string.settings_material_you_colors_from_wallpaper),
-                        checked = state.prefs.appearance.dynamicColor,
-                        onCheckedChange = { viewModel.updateGeneral("dynamicColor", it) },
-                        groupPosition = GroupPosition.Middle,
-                    )
-                    SettingsSliderCard(
-                        icon = Icons.Filled.RoundedCorner,
-                        title = stringResource(R.string.settings_ui_rounding),
-                        subtitle = stringResource(R.string.settings_corner_radius_across_the_app),
-                        value = state.prefs.appearance.uiRounding.toFloat(),
-                        // Minimum 5: at 0 the radii (and the derived grid
-                        // gaps) would go fully sharp, which the app no longer
-                        // supports as a look.
-                        valueRange = 5f..200f,
-                        onValueChange = {
-                            // ponytail: persists on every tick; fine for a small
-                            // JSON settings file, batch if it ever chugs.
-                            viewModel.updateGeneral("uiRounding", it.roundToInt())
-                        },
-                        groupPosition = GroupPosition.Middle,
-                    )
-                    SettingsSwitchCard(
                         icon = Icons.Filled.Language,
                         title = stringResource(R.string.settings_localization),
                         subtitle = stringResource(R.string.settings_localization_disabled_desc),
@@ -172,13 +148,6 @@ internal fun SectionItems(
                         onCheckedChange = {},
                         groupPosition = GroupPosition.Middle,
                         enabled = false,
-                    )
-                    SettingsOptionCard(
-                        icon = Icons.Filled.TextFields,
-                        title = stringResource(R.string.settings_font),
-                        subtitle = fontFamilyLabel(state.prefs.appearance.fontFamily),
-                        onClick = { onChoiceSelected(Choice.FONT) },
-                        groupPosition = GroupPosition.Middle,
                     )
                     SettingsSliderCard(
                         icon = Icons.Filled.FormatSize,
@@ -200,56 +169,6 @@ internal fun SectionItems(
                 Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
                     SettingsHeader("Themes")
                     ThemesSection(state.prefs.appearance, viewModel)
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
-                    SettingsHeader("Thumbnails")
-                    // Live sample row: the thumbnail pipeline (tint, strength,
-                    // blend, desaturate, contrast) applies to its image via the
-                    // composition locals, so every control below updates it.
-                    ThumbnailPreviewRow(groupPosition = GroupPosition.First)
-                    SettingsOptionCard(
-                        icon = Icons.Filled.Palette,
-                        title = stringResource(R.string.settings_tint),
-                        subtitle =
-                            state.prefs.appearance.thumbnailTintArgb?.let { tintPreviewLabel(it) }
-                                ?: "None",
-                        onClick = { onChoiceSelected(Choice.THUMBNAIL_TINT) },
-                        groupPosition = GroupPosition.Middle,
-                    )
-                    SettingsSliderCard(
-                        icon = Icons.Filled.BorderStyle,
-                        title = stringResource(R.string.settings_tint_strength),
-                        subtitle = stringResource(R.string.settings_how_much_of_the_tint_mixes_into_thumbnails),
-                        value = state.prefs.appearance.thumbnailTintStrength * 100f,
-                        valueRange = 0f..100f,
-                        onValueChange = { viewModel.setThumbnailTintStrength(it / 100f) },
-                        groupPosition = GroupPosition.Middle,
-                    )
-                    SettingsOptionCard(
-                        icon = Icons.Filled.Layers,
-                        title = stringResource(R.string.settings_tint_blend_mode),
-                        subtitle = tintBlendLabel(state.prefs.appearance.thumbnailTintBlendMode),
-                        onClick = { onChoiceSelected(Choice.THUMBNAIL_TINT_BLEND) },
-                        groupPosition = GroupPosition.Middle,
-                    )
-                    SettingsSliderCard(
-                        icon = Icons.Filled.BrightnessAuto,
-                        title = stringResource(R.string.settings_desaturate),
-                        subtitle = stringResource(R.string.settings_color_intensity_of_every_thumbnail),
-                        value = (1f - state.prefs.appearance.thumbnailSaturation) * 100f,
-                        valueRange = 0f..100f,
-                        onValueChange = { viewModel.setThumbnailSaturation(1f - it / 100f) },
-                        groupPosition = GroupPosition.Middle,
-                    )
-                    SettingsSliderCard(
-                        icon = Icons.Filled.Contrast,
-                        title = stringResource(R.string.settings_thumbnail_contrast),
-                        subtitle = stringResource(R.string.settings_thumbnail_contrast_desc),
-                        value = state.prefs.appearance.thumbnailContrast * 100f,
-                        valueRange = 0f..200f,
-                        onValueChange = { viewModel.setThumbnailContrast(it / 100f) },
-                        groupPosition = GroupPosition.Last,
-                    )
                 }
             }
 

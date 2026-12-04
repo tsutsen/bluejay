@@ -58,6 +58,8 @@ internal fun ThumbnailPreviewRow(
     val samplePainter = painterResource(R.drawable.sample_video_thumbnail)
     // Recomputed on every locals change (reads happen in the composition).
     val colorFilter = rememberThumbnailColorFilter()
+    // The theme editor wraps this row in draft composition locals, so it
+    // always reflects the theme's current tint/strength/blend live.
     val tint = LocalThumbnailTint.current
     val tintStrength = LocalThumbnailTintStrength.current
     val tintBlend = thumbnailTintBlend(LocalThumbnailTintBlendMode.current)
