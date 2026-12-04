@@ -112,42 +112,44 @@ fun ThemesSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
     ) {
-        // "Default" is the always-present first entry (Material You / brand);
-        // selecting it deactivates any custom theme.
-        DefaultThemeRow(
-            isActive = appearance.activeThemeId == null,
-            groupPosition = GroupPosition.fromIndex(0, appearance.customThemes.size + 1),
-            onUse = { viewModel.setActiveTheme(null) },
-        )
-        if (appearance.customThemes.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
-                appearance.customThemes.forEachIndexed { index, theme ->
-                    ThemeRow(
-                        theme = theme,
-                        isActive = theme.id == appearance.activeThemeId,
-                        isDynamic = theme.dynamicColor ?: appearance.dynamicColor,
-                        dynamicDark = initialPreviewDark,
-                        groupPosition =
-                            GroupPosition.fromIndex(index + 1, appearance.customThemes.size + 1),
-                        onClick = {
-                            editing = theme
-                            editorOpen = true
-                        },
-                        onUse = { viewModel.setActiveTheme(theme.id) },
-                        onDelete = { viewModel.deleteTheme(theme.id) },
-                        onExport = {
-                            runCatching { exportTheme(context, theme) }
-                                .onFailure { error ->
-                                    android.util.Log.e("ThemesSection", "Theme export failed", error)
-                                    Toast.makeText(
-                                        context,
-                                        R.string.theme_export_failed,
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                        },
-                    )
-                }
+        // All theme rows form one connected group: Default first, then the
+        // custom themes. Sharing one column keeps the inter-row gap identical
+        // everywhere — previously the Default row sat in the outer column and
+        // inherited the larger section gap after it.
+        Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
+            // "Default" is the always-present first entry (Material You /
+            // brand); selecting it deactivates any custom theme.
+            DefaultThemeRow(
+                isActive = appearance.activeThemeId == null,
+                groupPosition = GroupPosition.fromIndex(0, appearance.customThemes.size + 1),
+                onUse = { viewModel.setActiveTheme(null) },
+            )
+            appearance.customThemes.forEachIndexed { index, theme ->
+                ThemeRow(
+                    theme = theme,
+                    isActive = theme.id == appearance.activeThemeId,
+                    isDynamic = theme.dynamicColor ?: appearance.dynamicColor,
+                    dynamicDark = initialPreviewDark,
+                    groupPosition =
+                        GroupPosition.fromIndex(index + 1, appearance.customThemes.size + 1),
+                    onClick = {
+                        editing = theme
+                        editorOpen = true
+                    },
+                    onUse = { viewModel.setActiveTheme(theme.id) },
+                    onDelete = { viewModel.deleteTheme(theme.id) },
+                    onExport = {
+                        runCatching { exportTheme(context, theme) }
+                            .onFailure { error ->
+                                android.util.Log.e("ThemesSection", "Theme export failed", error)
+                                Toast.makeText(
+                                    context,
+                                    R.string.theme_export_failed,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                    },
+                )
             }
         }
 
