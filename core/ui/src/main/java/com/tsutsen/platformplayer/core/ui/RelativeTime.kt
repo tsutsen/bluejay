@@ -15,7 +15,9 @@ object RelativeTime {
             diff < 0 -> "Soon"
             diff < 60_000 -> "just now"
             diff < 3_600_000 -> "${diff / 60_000}m ago"
-            diff < 86_400_000 -> "${diff / 3_600_000}h ago"
+            // Round to the nearest hour like YouTube does: a 2h54-old
+            // premiere reads "3h ago" on the channel page, not "2h ago".
+            diff < 86_400_000 -> "${(diff + 1_800_000) / 3_600_000}h ago"
             diff < 604_800_000 -> "${diff / 86_400_000}d ago"
             diff < 2_592_000_000 -> "${diff / 604_800_000}w ago"
             diff < 31_536_000_000 -> "${diff / 2_592_000_000}mo ago"

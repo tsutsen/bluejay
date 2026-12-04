@@ -319,11 +319,25 @@ class EngineSubscriptionsRepositoryImpl
                                     .getContentDetails(video.url, forceRefetch = true)
                                     .await() as? IPlatformVideoDetails
                             if (details != null) {
-                                details.datetime?.toInstant()?.toEpochMilli()
-                                    ?.takeIf { it > 0 }
-                                    ?.let { ms ->
-                                        if (publishedByUrl.put(video.url, ms) != ms) changed = true
-                                    }
+                                // Premieres: the RSS <published>/<updated>
+                                // time is the premiere start, while the watch
+                                // page's date can be the later "became
+                                // available" time (~30 min after). Take the
+                                // EARLIER of the two so the posted pill matches
+                                // the channel page. For normal videos whose
+                                // RSS <updated> was bumped by an edit, the
+                                // details date is earlier and wins too.
+                                val rssDate =
+                                    video.datetime?.toInstant()?.toEpochMilli()?.takeIf { it > 0 }
+                                val detailsDate =
+                                    details.datetime?.toInstant()?.toEpochMilli()?.takeIf { it > 0 }
+                                val bestDate =
+                                    listOfNotNull(rssDate, detailsDate).minOrNull()
+                                if (bestDate != null &&
+                                    publishedByUrl.put(video.url, bestDate) != bestDate
+                                ) {
+                                    changed = true
+                                }
                                 if (details.duration > 0) {
                                     durationByUrl[video.url] = details.duration * 1000
                                     // Persist for the next feed load (the RSS
