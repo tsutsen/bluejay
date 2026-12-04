@@ -181,12 +181,27 @@ class PlayerRepositoryImpl(
     private val sourceResolver =
         PlaybackSourceResolver(context, urlResolverProvider = { urlResolver }, logTag = TAG)
 
+    // Source-plugin playback telemetry ("Provide Youtube Activity" etc.):
+    // receives throttled playhead updates for the current video. The tracker
+    // comes from the resolved details when the plugin attaches one, else it
+    // is fetched from the source layer asynchronously.
+    private val activityTracker =
+        PlaybackActivityTracker(
+            scope = extrasScope,
+            logTag = TAG,
+            fallbackProvider = { url -> urlResolver?.getPlaybackTracker(url) },
+            isPlayingProvider = { _playerState.value.isPlaying },
+        )
+
     // Position ticker (extracted): see [PlaybackPositionTracker].
     private val positionTracker =
         PlaybackPositionTracker(
             appScope = appScope,
             playerProvider = { _exoPlayer },
-            onPosition = { position -> _playerState.update { it.copy(currentPositionMs = position) } },
+            onPosition = { position ->
+                _playerState.update { it.copy(currentPositionMs = position) }
+                activityTracker.onPosition(position)
+            },
         )
 
     // Session-scoped counters for the recovery machinery; logged on each
@@ -265,6 +280,10 @@ class PlayerRepositoryImpl(
         // which can take seconds of network I/O. prepare() below starts the
         // new one. Harmless on an idle player (e.g. cast-only sessions).
         withContext(Dispatchers.Main) { _exoPlayer?.stop() }
+
+        // The previous video's plugin playback tracking ends here; the new
+        // one is attached once its source resolved.
+        activityTracker.adopt(null)
 
         // A fresh play arms transparent source-error recovery (SABR po-token
         // rejection etc.): remember what to re-resolve and reset the budget.
@@ -505,6 +524,14 @@ class PlayerRepositoryImpl(
                 _exoPlayer?.prepare()
                 Log.i(TAG, "Setting playWhenReady to true...")
                 _exoPlayer?.playWhenReady = true
+
+                // Playback tracking: prefer the tracker the plugin attached to
+                // the details (it already holds player data, e.g. YouTube's
+                // watchtime URLs); otherwise ask the source layer off-thread.
+                activityTracker.adopt(resolution.playbackTracker)
+                if (resolution.playbackTracker == null && !sourceResolver.isStreamingUrl(videoId)) {
+                    activityTracker.beginFallback(videoId)
+                }
                 // Re-arm the once-replay for the new video and re-apply the
                 // repeat mode (repeatMode normally persists across prepares).
                 loopOnceArmed = _loopMode.value == PlayerRepository.LOOP_ONCE
@@ -901,6 +928,7 @@ class PlayerRepositoryImpl(
         // after its resolution completes (close-during-load).
         playGeneration.incrementAndGet()
         positionTracker.stop()
+        activityTracker.conclude()
         sessionManager.disconnectMediaController()
         context.stopService(Intent(context, PlayerService::class.java))
         sessionManager.releasePlayer()

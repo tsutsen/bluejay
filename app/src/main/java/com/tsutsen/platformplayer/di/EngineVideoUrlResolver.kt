@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import com.tsutsen.platformplayer.api.media.models.playback.IPlaybackTracker
 import com.tsutsen.platformplayer.api.media.models.ratings.RatingLikeDislikes
 import com.tsutsen.platformplayer.api.media.models.ratings.RatingLikes
 import com.tsutsen.platformplayer.api.media.models.streams.sources.IDashManifestSource
@@ -46,6 +47,7 @@ import com.tsutsen.platformplayer.core.data.repository.ResolutionResult
 import com.tsutsen.platformplayer.core.data.repository.SubtitleSource
 import com.tsutsen.platformplayer.core.data.repository.VideoAudioTrack
 import com.tsutsen.platformplayer.core.data.repository.VideoDetails
+import com.tsutsen.platformplayer.core.data.repository.VideoPlaybackTracker
 import com.tsutsen.platformplayer.core.data.repository.VideoStreamOption
 import com.tsutsen.platformplayer.core.data.repository.VideoUrlResolver
 import com.caoccao.javet.values.reference.V8ValueObject
@@ -64,6 +66,8 @@ import com.tsutsen.platformplayer.states.StatePlugins
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Engine-based video URL resolver.
@@ -108,6 +112,22 @@ class EngineVideoUrlResolver
         }
     }
 
+    /**
+     * Source-level playback tracker fallback (used when the resolved details
+     * carry none). The engine recommends tracking only while logged in; the
+     * plugin itself returns null when the user left the activity setting off.
+     */
+    override suspend fun getPlaybackTracker(contentUrl: String): VideoPlaybackTracker? =
+        withContext(Dispatchers.IO) {
+            // Incognito mode must never report playback to the platform.
+            if (StateApp.instance.privateMode) return@withContext null
+            runCatching {
+                StatePlatform.instance.getPlaybackTracker(contentUrl)?.let { EnginePlaybackTracker(it) }
+            }.onFailure {
+                Log.w(TAG, "Failed to create playback tracker for $contentUrl", it)
+            }.getOrNull()
+        }
+
     override suspend fun resolve(contentUrl: String, resumePositionMs: Long): ResolutionResult {
             // Downloaded videos play from local files — no network, no engine.
             val local = StateDownloads.instance.getDownloadedVideos().find { it.url == contentUrl }
@@ -144,6 +164,17 @@ class EngineVideoUrlResolver
                 // Map IPlatformVideoDetails to lightweight VideoDetails for the data layer
                 val mappedDetails = mapToVideoDetails(videoDetails, contentUrl)
 
+                // Playback tracking ("Provide Youtube Activity"): the details
+                // object can carry a tracker factory with the player data
+                // already attached, so grab it while the object is alive.
+                // Null when tracking is off/not logged in; the player then
+                // asks the source layer instead.
+                val playbackTracker =
+                    runCatching { videoDetails.getPlaybackTracker() }
+                        .onFailure { Log.w(TAG, "Failed to create playback tracker from details", it) }
+                        .getOrNull()
+                        ?.let { EnginePlaybackTracker(it) }
+
                 // Storyboard scrub previews, when the plugin exposes a
                 // provider on the details object (YouTube v367+); falls back
                 // to a direct innertube storyboard fetch for plugins that
@@ -171,13 +202,13 @@ class EngineVideoUrlResolver
                 if (videoMediaSource != null) {
                     Log.i(TAG, "Resolved video MediaSource: ${videoMediaSource.javaClass.simpleName}")
                     Log.i(TAG, "========================================")
-                    return ResolutionResult(videoMediaSource, mappedDetails, seekThumbnails)
+                    return ResolutionResult(videoMediaSource, mappedDetails, seekThumbnails, playbackTracker)
                 }
 
                 // Fallback: no MediaSource but we still have the video details
                 Log.w(TAG, "No video MediaSource found, returning details only")
                 Log.i(TAG, "========================================")
-                ResolutionResult(null, mappedDetails, seekThumbnails)
+                ResolutionResult(null, mappedDetails, seekThumbnails, playbackTracker)
             } catch (e: com.tsutsen.platformplayer.engine.exceptions.PluginException) {
                 // Plugin-side block (e.g. content gate): surface it so the player
                 // can show the warning with a "Go to plugin settings" action.
@@ -829,6 +860,21 @@ class EngineVideoUrlResolver
                     null
                 }
             }
+
+        /** Adapts the engine's blocking playback tracker to the data-layer port. */
+        private class EnginePlaybackTracker(
+            private val tracker: IPlaybackTracker,
+        ) : VideoPlaybackTracker {
+            override val nextRequestMs: Int get() = tracker.nextRequest
+
+            override fun shouldUpdate(): Boolean = tracker.shouldUpdate()
+
+            override fun onInit(seconds: Double) = tracker.onInit(seconds)
+
+            override fun onProgress(seconds: Double, isPlaying: Boolean) = tracker.onProgress(seconds, isPlaying)
+
+            override fun onConcluded() = tracker.onConcluded()
+        }
 
         private companion object {
             /**

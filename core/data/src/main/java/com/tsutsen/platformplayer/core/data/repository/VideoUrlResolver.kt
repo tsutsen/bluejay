@@ -10,6 +10,14 @@ data class ResolutionResult(
     val mediaSource: MediaSource?,
     val videoDetails: VideoDetails?,
     val seekThumbnails: SeekThumbnailProvider? = null,
+    /**
+     * Playback tracker already attached to the resolved content details
+     * (a plugin-side factory with player data in hand — the reliable path
+     * for YouTube's "Provide Youtube Activity"). Null when the details do
+     * not carry one; the player then asks [VideoUrlResolver.getPlaybackTracker]
+     * as a fallback.
+     */
+    val playbackTracker: VideoPlaybackTracker? = null,
 )
 
 /**
@@ -34,4 +42,11 @@ interface VideoUrlResolver {
      * Default: no-op (resolvers without caches need nothing).
      */
     suspend fun invalidateSourceCache(contentUrl: String) {}
+
+    /**
+     * Source-level playback tracker for [contentUrl], used when the resolved
+     * details did not carry one. Blocking network/JS work; call off the main
+     * thread. Default: no tracker (resolvers without plugin support).
+     */
+    suspend fun getPlaybackTracker(contentUrl: String): VideoPlaybackTracker? = null
 }
