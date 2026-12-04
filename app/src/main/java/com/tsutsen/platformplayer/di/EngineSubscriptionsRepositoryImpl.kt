@@ -293,11 +293,25 @@ class EngineSubscriptionsRepositoryImpl
             }
         }
 
+        /** The subscription DB cache entry for [url] (duration included), or null. */
+        private fun cachedVideo(url: String): IPlatformVideo? =
+            try {
+                StateCache.instance.getCachedContent(url)?.objOrNull as? IPlatformVideo
+            } catch (e: Exception) {
+                Logger.w(TAG, "Failed to read subscription cache for $url", e)
+                null
+            }
+
         /**
-         * Resolve missing durations for the first few cards of the current
-         * page in the background. The plugin's RSS peek items carry
-         * `duration = 0`; a details call gives the real value and also
-         * refreshes the subscription cache entry, so this runs once per URL.
+         * Backfill durations the RSS "peek" path cannot provide.
+         *
+         * YouTube's Atom feed hard-codes `duration = 0`, but the same video
+         * is usually already known locally: every full channel fetch (this
+         * app, the channel screen, the home feed) stores the video in the
+         * subscription DB cache with its real duration. Read that cache
+         * first, then only ask the plugin for details for genuinely unseen
+         * videos. Details themselves are cached by StatePlatform, so repeats
+         * do not hit the network either.
          */
         private fun enrichDurationsInBackground(contents: List<IPlatformContent>) {
             if (!durationEnriching.compareAndSet(false, true)) {
@@ -306,36 +320,63 @@ class EngineSubscriptionsRepositoryImpl
             }
             scope.launch(Dispatchers.IO) {
                 try {
-                    // Take the slice BEFORE marking URLs as attempted; the
-                    // old order marked every missing URL for the whole page
-                    // and then fetched only the first ten, so the rest never
-                    // got a duration in that session.
-                    val targets =
+                    // Every item on the page that still has no duration.
+                    val missing =
                         contents
                             .filterIsInstance<IPlatformVideo>()
                             .filter { it.duration <= 0 && !it.isLive && it.url.isNotBlank() }
                             .filter { durationByUrl[it.url] == null && it.url !in durationAttempted }
                             .distinctBy { it.url }
-                            .take(24)
                     var changed = false
-                    for (video in targets) {
+                    var fromCache = 0
+                    var fromDetails = 0
+
+                    // Pass 1 — local. The subscription DB cache stores every
+                    // video a full channel fetch has seen, with its duration,
+                    // so most of these need no network at all.
+                    val networkTargets = ArrayList<IPlatformVideo>()
+                    for (video in missing) {
+                        val cached = cachedVideo(video.url)
+                        if (cached != null && cached.duration > 0) {
+                            val rssDate =
+                                video.datetime?.toInstant()?.toEpochMilli()?.takeIf { it > 0 }
+                            val cachedDate =
+                                cached.datetime?.toInstant()?.toEpochMilli()?.takeIf { it > 0 }
+                            val bestDate = listOfNotNull(rssDate, cachedDate).minOrNull()
+                            durationByUrl[video.url] = cached.duration * 1000
+                            if (bestDate != null &&
+                                publishedByUrl.put(video.url, bestDate) != bestDate
+                            ) {
+                                changed = true
+                            }
+                            // Mark attempted so a later load does not redo the
+                            // lookup.
+                            durationAttempted.add(video.url)
+                            changed = true
+                            fromCache++
+                        } else {
+                            networkTargets.add(video)
+                        }
+                    }
+
+                    // Pass 2 — network, only for videos no local cache knows,
+                    // capped per pass to avoid a burst on a big first page.
+                    for (video in networkTargets.take(24)) {
                         if (!durationAttempted.add(video.url)) continue
+                        // Premieres: the RSS <published>/<updated> time is the
+                        // premiere start, while the watch page's date can be
+                        // the later "became available" time. Take the EARLIER
+                        // of the two so the posted pill matches the channel
+                        // page; for normal videos whose RSS <updated> was
+                        // bumped by an edit, the details date wins.
+                        val rssDate = video.datetime?.toInstant()?.toEpochMilli()?.takeIf { it > 0 }
+
                         try {
                             val details =
                                 StatePlatform.instance
-                                    .getContentDetails(video.url, forceRefetch = true)
+                                    .getContentDetails(video.url)
                                     .await() as? IPlatformVideoDetails
                             if (details != null) {
-                                // Premieres: the RSS <published>/<updated>
-                                // time is the premiere start, while the watch
-                                // page's date can be the later "became
-                                // available" time (~30 min after). Take the
-                                // EARLIER of the two so the posted pill matches
-                                // the channel page. For normal videos whose
-                                // RSS <updated> was bumped by an edit, the
-                                // details date is earlier and wins too.
-                                val rssDate =
-                                    video.datetime?.toInstant()?.toEpochMilli()?.takeIf { it > 0 }
                                 val detailsDate =
                                     details.datetime?.toInstant()?.toEpochMilli()?.takeIf { it > 0 }
                                 val bestDate =
@@ -358,6 +399,7 @@ class EngineSubscriptionsRepositoryImpl
                                 if (details.duration <= 0) {
                                     Logger.i(TAG, "Details returned no duration for '${video.name}' (${video.url})")
                                 }
+                                fromDetails++
                             }
                         } catch (e: Exception) {
                             // Network/plugin hiccup: don't mark this URL as
@@ -368,6 +410,13 @@ class EngineSubscriptionsRepositoryImpl
                         delay(250)
                     }
                     if (changed) applyFilters()
+                    if (missing.isNotEmpty()) {
+                        Logger.i(
+                            TAG,
+                            "Duration enrichment: ${missing.size} missing, $fromCache from local cache, " +
+                                "${networkTargets.size} unknown locally, $fromDetails resolved from details",
+                        )
+                    }
                 } finally {
                     durationEnriching.set(false)
                     if (enrichPending) {
