@@ -3,6 +3,7 @@ package com.tsutsen.platformplayer.feature.settings.impl
 import android.os.Build
 import com.tsutsen.platformplayer.core.ui.R
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -308,9 +309,9 @@ private fun ThemeRow(
 ) {
     // A dynamic theme ignores its stored palette, so preview the real
     // wallpaper colors when the platform exposes a Material You palette.
-    // Before Android 12 there is none to sample — show a black/white pair
-    // instead of the theme's (unused) custom colors.
-    val dynamicSwatches =
+    // Before Android 12 there is none to sample — fall back to black/white
+    // (the third slot stays empty, like an unset custom color).
+    val dynamicSwatches: List<Color?>? =
         if (isDynamic) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val context = LocalContext.current
@@ -322,14 +323,16 @@ private fun ThemeRow(
                     }
                 listOf(scheme.primary, scheme.secondary, scheme.tertiary)
             } else {
-                listOf(Color.Black, Color.White)
+                listOf(Color.Black, Color.White, null)
             }
         } else {
             null
         }
-    val swatches =
+    // Always three slots: an unset secondary/tertiary is drawn as an empty
+    // outlined circle instead of shrinking the row.
+    val swatches: List<Color?> =
         dynamicSwatches
-            ?: listOfNotNull(
+            ?: listOf(
                 theme.primary.toColor(),
                 theme.secondary?.toColor(),
                 theme.tertiary?.toColor(),
@@ -363,12 +366,23 @@ private fun ThemeRow(
                 modifier = Modifier.clip(CircleShape),
             ) {
                 swatches.forEach { swatch ->
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(Tokens.SwatchSm)
-                                .background(swatch, CircleShape),
-                    )
+                    if (swatch != null) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(Tokens.SwatchSm)
+                                    .background(swatch, CircleShape),
+                        )
+                    } else {
+                        // Occupied slot colors are filled; unset ones are just
+                        // an outline so every theme keeps the same three slots.
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(Tokens.SwatchSm)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                        )
+                    }
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
