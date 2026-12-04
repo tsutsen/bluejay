@@ -57,7 +57,7 @@ import com.tsutsen.platformplayer.core.datastore.model.AppearancePreferences
 import com.tsutsen.platformplayer.core.datastore.model.CustomTheme
 import com.tsutsen.platformplayer.core.datastore.model.PaletteStyle
 import com.tsutsen.platformplayer.core.datastore.model.ThemeMode
-import com.tsutsen.platformplayer.core.datastore.model.toThemeThumbnails
+import com.tsutsen.platformplayer.core.datastore.model.ThemeThumbnails
 import com.tsutsen.platformplayer.core.designsystem.component.BluejayModalBottomSheet
 import com.tsutsen.platformplayer.core.designsystem.component.ColorPicker
 import com.tsutsen.platformplayer.core.designsystem.component.GroupPosition
@@ -122,6 +122,7 @@ fun ThemesSection(
                     ThemeRow(
                         theme = theme,
                         isActive = theme.id == appearance.activeThemeId,
+                        isDynamic = theme.dynamicColor ?: appearance.dynamicColor,
                         groupPosition =
                             GroupPosition.fromIndex(index + 1, appearance.customThemes.size + 1),
                         onClick = {
@@ -198,7 +199,7 @@ fun ThemesSection(
             ThemeEditor(
                 initial = editing,
                 initialPreviewDark = initialPreviewDark,
-                defaultThumbnails = appearance.toThemeThumbnails(),
+                defaultThumbnails = ThemeThumbnails(),
                 defaultFontFamily = appearance.fontFamily,
                 defaultRounding = appearance.uiRounding,
                 defaultDynamicColor = appearance.dynamicColor,
@@ -291,6 +292,7 @@ private fun DefaultThemeRow(
 private fun ThemeRow(
     theme: CustomTheme,
     isActive: Boolean,
+    isDynamic: Boolean,
     groupPosition: GroupPosition = GroupPosition.Single,
     onClick: () -> Unit,
     onUse: () -> Unit,
@@ -354,7 +356,7 @@ private fun ThemeRow(
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
-                    text = theme.paletteStyle.label,
+                    text = if (isDynamic) "Material You" else theme.paletteStyle.label,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -11,7 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.tsutsen.platformplayer.core.data.repository.SettingsRepository
 import com.tsutsen.platformplayer.core.datastore.model.AppPreferences
 import com.tsutsen.platformplayer.core.datastore.model.ThemeMode
-import com.tsutsen.platformplayer.core.datastore.model.toThemeThumbnails
+import com.tsutsen.platformplayer.core.datastore.model.ThemeThumbnails
 import com.tsutsen.platformplayer.core.designsystem.theme.BluejayTheme
 import com.tsutsen.platformplayer.core.designsystem.theme.ThemeEngine
 import com.tsutsen.platformplayer.core.ui.LocalThumbnailContrast
@@ -112,10 +112,11 @@ fun BluejayAppThemeRoot(
             buildAppTypography(effectiveFontFamily, appearance.fontSizeScale, customFontFamily)
         }
     val surfaceSkins = rememberSurfaceSkins(appearance)
-    // Thumbnail customization is per-theme now: a custom theme carries its
-    // own settings; themes created before that (and the default theme) fall
-    // back to the global AppearancePreferences values.
-    val thumbnails = activeTheme?.thumbnails ?: appearance.toThemeThumbnails()
+    // Thumbnail customization is per-theme now. The default theme (and old
+    // custom themes saved before thumbnails were per-theme) use the built-in
+    // defaults — never the retired global thumbnail prefs, which would leak
+    // an old tint onto the untouched default theme.
+    val thumbnails = activeTheme?.thumbnails ?: ThemeThumbnails()
 
     CompositionLocalProvider(
         // The tint color is normalized opaque: how much mixes in is the

@@ -74,16 +74,6 @@ data class ThemeThumbnails(
     val contrast: Float = 1f,
 )
 
-/** The default theme's thumbnail values, stored in [AppearancePreferences]. */
-fun AppearancePreferences.toThemeThumbnails(): ThemeThumbnails =
-    ThemeThumbnails(
-        tintArgb = thumbnailTintArgb,
-        tintStrength = thumbnailTintStrength,
-        tintBlendMode = thumbnailTintBlendMode,
-        saturation = thumbnailSaturation,
-        contrast = thumbnailContrast,
-    )
-
 /**
  * Which algorithm derives the 40 scheme roles from the source palettes —
  * same family as the Material color-utilities generators (PixelPlayer uses
