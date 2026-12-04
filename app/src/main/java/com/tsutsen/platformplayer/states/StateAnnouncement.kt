@@ -447,6 +447,11 @@ class StateAnnouncement {
         StateApp.instance.contextOrNull?.let { context ->
 
             StateApp.instance.scopeOrNull?.launch(Dispatchers.IO) {
+                // The loading announcement is closed by the install callback
+                // once it is handed off; every early exit (no update, network
+                // failure, empty script) must close it here or the
+                // "Updating <plugin>…" entry stays forever.
+                var handedOff = false;
                 try {
                     val update = StatePlugins.instance.checkForUpdates(plugin.config);
                     if (update == null)
@@ -460,6 +465,9 @@ class StateAnnouncement {
                         throw IllegalStateException("No script found");
 
                     if(plugin.config.isLowRiskUpdate(script, update, newScript)) {
+                        // The install callback owns the loading announcement
+                        // from here on (it closes it on completion/failure).
+                        handedOff = true;
                         StatePlugins.instance.installPluginBackground(context, StateApp.instance.scope, update, newScript,
                             { text: String, progress: Double -> },
                             { ex ->
@@ -475,6 +483,7 @@ class StateAnnouncement {
                             });
                     }
                     else {
+                        handedOff = true;
                         StateApp.instance.scopeOrNull?.launch(Dispatchers.Main) {
                             closeAnnouncement(loadingId);
                             UIDialogs.showPluginUpdateDialog(context, plugin.config, update);
@@ -483,6 +492,13 @@ class StateAnnouncement {
                 }
                 catch(ex: Throwable) {
                     Logger.e(TAG, "Failed to trigger update from announcement", ex);
+                }
+                finally {
+                    if (!handedOff) {
+                        withContext(Dispatchers.Main) {
+                            closeAnnouncement(loadingId);
+                        }
+                    }
                 }
             }
         }

@@ -506,10 +506,17 @@ fun PluginDetailScene(
                                     installingUpdate = true
                                     coroutineScope.launch {
                                         try {
+                                            // The user already tapped "Update to
+                                            // vN": treat it as a reinstall so the
+                                            // generic "plugin already exists"
+                                            // prompt doesn't ask again (and can't
+                                            // leave the button disabled if the
+                                            // dialog is dismissed).
                                             StatePlugins.instance.installPlugin(
                                                 context,
                                                 coroutineScope,
                                                 c.sourceUrl!!,
+                                                assumeReinstall = true,
                                             ) { success ->
                                                 installingUpdate = false
                                                 if (success) {

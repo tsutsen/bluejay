@@ -568,6 +568,9 @@ class StatePlugins {
                 Logger.e(TAG, "Failed fetch script", ex);
                 withContext(Dispatchers.Main) {
                     UIDialogs.showGeneralErrorDialog(context, "Failed to fetch script", ex);
+                    // The caller uses the callback to clear its installing
+                    // state; without this the update button stays disabled.
+                    handler?.invoke(false);
                 };
                 return@launch;
             }
@@ -662,7 +665,7 @@ class StatePlugins {
                     warnings.map { "${it.first}:\n${it.second}\n" }.joinToString("\n"),
                 1,
                 UIDialogs.Action("Install Anyway", { verifyCanInstall() }, UIDialogs.ActionStyle.PRIMARY),
-                UIDialogs.Action("Cancel", { }, UIDialogs.ActionStyle.NEGATIVE));
+                UIDialogs.Action("Cancel", { handler?.invoke(false) }, UIDialogs.ActionStyle.NEGATIVE));
         }
         else verifyCanInstall();
     }
