@@ -649,12 +649,19 @@ class EngineSubscriptionsRepositoryImpl
                     if (!categoryOn) return@filter false
                     // Plugin items report playbackTime = -1; watch progress
                     // lives in history (refreshed per reload). Single
-                    // watched/started rule (core:model WatchState).
-                    val watchedMs = historyByUrl[content.url]?.watchedMs ?: 0
-                    val t = historyByUrl[content.url]?.lastPositionMs
+                    // watched/started rule (core:model WatchState) — note it
+                    // works in milliseconds while IPlatformVideo.duration is
+                    // seconds (see EngineCardMapper).
+                    val history = historyByUrl[content.url]
+                    val watchedMs = history?.watchedMs ?: 0
+                    val t = history?.lastPositionMs
                         ?: video.playbackTime.coerceAtLeast(0)
+                    val durationMs =
+                        history?.totalDurationMs?.takeIf { it > 0 }
+                            ?: (video.duration * 1000L).takeIf { it > 0 }
+                            ?: 0
                     val ws = com.tsutsen.platformplayer.core.model.WatchState.of(
-                        t, watchedMs, video.duration,
+                        t, watchedMs, durationMs,
                     )
                     when {
                         ws?.isWatched == true -> if (!showWatched) return@filter false
