@@ -200,6 +200,7 @@ class EngineSubscriptionsRepositoryImpl
                 f.loadNextPage()
                 Logger.i(TAG, "Loaded queued more (total: ${f.items.size})")
                 applyFilters()
+                enrichDurationsInBackground(f.items)
                 if (_feed.value.activeCreatorId == null) saveFeedCache(f.items)
             }
         }
@@ -277,6 +278,9 @@ class EngineSubscriptionsRepositoryImpl
         private val publishedByUrl = java.util.concurrent.ConcurrentHashMap<String, Long>()
         private val durationAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         private val durationEnriching = java.util.concurrent.atomic.AtomicBoolean(false)
+        // A page landed while a batch was still running: rerun against the
+        // current page when that batch finishes instead of dropping it.
+        @Volatile private var enrichPending = false
 
         /** Seed [durationByUrl] with the home feed's (unexpired) video stats. */
         private suspend fun refreshKnownDurations() {
@@ -296,7 +300,10 @@ class EngineSubscriptionsRepositoryImpl
          * refreshes the subscription cache entry, so this runs once per URL.
          */
         private fun enrichDurationsInBackground(contents: List<IPlatformContent>) {
-            if (!durationEnriching.compareAndSet(false, true)) return
+            if (!durationEnriching.compareAndSet(false, true)) {
+                enrichPending = true
+                return
+            }
             scope.launch(Dispatchers.IO) {
                 try {
                     // Take the slice BEFORE marking URLs as attempted; the
@@ -353,6 +360,9 @@ class EngineSubscriptionsRepositoryImpl
                                 }
                             }
                         } catch (e: Exception) {
+                            // Network/plugin hiccup: don't mark this URL as
+                            // permanently attempted, so a later reload retries.
+                            durationAttempted.remove(video.url)
                             Logger.w(TAG, "Failed to resolve duration for ${video.url}", e)
                         }
                         delay(250)
@@ -360,6 +370,10 @@ class EngineSubscriptionsRepositoryImpl
                     if (changed) applyFilters()
                 } finally {
                     durationEnriching.set(false)
+                    if (enrichPending) {
+                        enrichPending = false
+                        enrichDurationsInBackground(flow?.items ?: cachedItems ?: emptyList())
+                    }
                 }
             }
         }

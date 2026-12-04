@@ -196,15 +196,20 @@ fun ChannelScreen(
                                         )
                                     }
                                 }
-                                Text(
-                                    text = stringResource(
-                                        R.string.channel_subscribers_count,
-                                        formatSubscribers(state.channel.subscribers),
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
+                                // The plugin reports 0 when it couldn't read the
+                                // count (transient response / stale source);
+                                // don't claim the channel has zero subscribers.
+                                if (state.channel.subscribers > 0) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.channel_subscribers_count,
+                                            formatSubscribers(state.channel.subscribers),
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     } ?: Text(stringResource(R.string.channel_title))

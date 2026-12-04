@@ -17,7 +17,11 @@ object RelativeTime {
             diff < 3_600_000 -> "${diff / 60_000}m ago"
             // Round to the nearest hour like YouTube does: a 2h54-old
             // premiere reads "3h ago" on the channel page, not "2h ago".
-            diff < 86_400_000 -> "${(diff + 1_800_000) / 3_600_000}h ago"
+            // Clamp the 23h30+ window to a day instead of "24h ago".
+            diff < 86_400_000 -> {
+                val hours = (diff + 1_800_000) / 3_600_000
+                if (hours >= 24) "1d ago" else "${hours}h ago"
+            }
             diff < 604_800_000 -> "${diff / 86_400_000}d ago"
             diff < 2_592_000_000 -> "${diff / 604_800_000}w ago"
             diff < 31_536_000_000 -> "${diff / 2_592_000_000}mo ago"
