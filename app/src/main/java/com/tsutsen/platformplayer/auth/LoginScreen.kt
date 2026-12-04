@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import com.tsutsen.platformplayer.core.designsystem.component.LoadingState
 import com.tsutsen.platformplayer.core.designsystem.layout.AppHeader
 import com.tsutsen.platformplayer.api.media.platforms.js.SourceAuth
 import com.tsutsen.platformplayer.api.media.platforms.js.SourcePluginConfig
@@ -135,12 +136,7 @@ fun LoginScreen(
 
                 // Loading indicator
                 if (isLoading) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator()
-                    }
+                    LoadingState()
                 }
 
                 // Error message

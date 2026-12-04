@@ -41,7 +41,9 @@ import com.tsutsen.platformplayer.api.media.platforms.js.JSClient
 import com.tsutsen.platformplayer.api.media.platforms.js.SourcePluginConfig
 import com.tsutsen.platformplayer.auth.LoginDialog
 import com.tsutsen.platformplayer.core.designsystem.component.GroupPosition
+import com.tsutsen.platformplayer.core.designsystem.component.InlineLoadingIndicator
 import com.tsutsen.platformplayer.core.designsystem.component.LinkifiedText
+import com.tsutsen.platformplayer.core.designsystem.component.LoadingState
 import com.tsutsen.platformplayer.core.designsystem.component.groupShape
 import com.tsutsen.platformplayer.Settings
 import com.tsutsen.platformplayer.core.designsystem.component.SettingsSwitchOptionCard
@@ -372,12 +374,7 @@ fun PluginDetailScene(
         val context = LocalContext.current
         when {
             isLoading -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator()
-                }
+                LoadingState()
             }
 
             error != null -> {
@@ -546,10 +543,7 @@ fun PluginDetailScene(
                                 PaddingValues(horizontal = Tokens.SpaceSm, vertical = Tokens.SpaceSm),
                         ) {
                             if (checkingForUpdates || installingUpdate) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                )
+                                InlineLoadingIndicator(size = 16.dp)
                                 Spacer(Modifier.width(Tokens.SpaceXs))
                             }
                             Text(

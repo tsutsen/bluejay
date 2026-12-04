@@ -4,7 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -89,6 +90,7 @@ fun rememberThumbnailColorFilter(): ColorFilter? =
 /**
  * Wrapper around Coil's AsyncImage with built-in placeholder and error handling.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AsyncImage(
     url: String?,
@@ -110,9 +112,9 @@ fun AsyncImage(
                     contentDescription = contentDescription,
                 )
             } else {
-                CircularProgressIndicator(
+                LoadingIndicator(
                     modifier = Modifier.size(24.dp),
-                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }

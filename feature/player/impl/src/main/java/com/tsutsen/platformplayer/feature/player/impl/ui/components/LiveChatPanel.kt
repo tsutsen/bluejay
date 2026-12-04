@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +44,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tsutsen.platformplayer.core.ui.R
+import com.tsutsen.platformplayer.core.designsystem.component.LoadingState
 import com.tsutsen.platformplayer.core.designsystem.theme.BluejayTokens
 import com.tsutsen.platformplayer.core.model.LiveChatEntry
 import com.tsutsen.platformplayer.core.model.LiveChatUiState
@@ -83,16 +83,14 @@ fun LiveChatPanel(
             )
         }
         if (state == null) {
-            Box(
+            LoadingState(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .height(listHeight ?: 200.dp)
                         .padding(top = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(28.dp))
-            }
+                size = 28.dp,
+            )
             return
         }
         val error = state.error

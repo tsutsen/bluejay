@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -41,6 +40,7 @@ import com.tsutsen.platformplayer.UIDialogs
 import com.tsutsen.platformplayer.api.media.models.channels.IPlatformChannel
 import com.tsutsen.platformplayer.api.media.models.playlists.IPlatformPlaylistDetails
 import com.tsutsen.platformplayer.api.media.platforms.js.SourcePluginConfig
+import com.tsutsen.platformplayer.core.designsystem.component.InlineLoadingIndicator
 import com.tsutsen.platformplayer.core.designsystem.theme.BluejayTokens
 import com.tsutsen.platformplayer.core.designsystem.theme.Tokens
 import com.tsutsen.platformplayer.logging.Logger
@@ -208,10 +208,7 @@ fun PluginImportSheet(
                 )
                 if (importResolving) {
                     Spacer(Modifier.width(12.dp))
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                    )
+                    InlineLoadingIndicator(size = 16.dp)
                 }
                 Spacer(Modifier.weight(1f))
                 val allSelected =

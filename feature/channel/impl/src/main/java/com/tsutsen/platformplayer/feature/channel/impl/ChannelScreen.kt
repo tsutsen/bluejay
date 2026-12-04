@@ -86,8 +86,8 @@ import com.tsutsen.platformplayer.core.designsystem.layout.AppHeader
 import com.tsutsen.platformplayer.core.designsystem.component.ContentCard
 import com.tsutsen.platformplayer.core.designsystem.component.ContentCardInnerGap
 import com.tsutsen.platformplayer.core.designsystem.component.ContainerLayout
-import androidx.compose.material3.CircularProgressIndicator
 import com.tsutsen.platformplayer.core.designsystem.component.ErrorState
+import com.tsutsen.platformplayer.core.designsystem.component.LoadingState
 import com.tsutsen.platformplayer.core.designsystem.component.BottomLoadMoreBox
 import com.tsutsen.platformplayer.core.designsystem.component.VideoCard
 import com.tsutsen.platformplayer.core.designsystem.component.VideoCardShorts
@@ -256,12 +256,7 @@ fun ChannelScreen(
 
         when (val state = uiState) {
             is ChannelViewModel.ChannelUiState.Loading -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator()
-                }
+                LoadingState()
             }
 
             is ChannelViewModel.ChannelUiState.Error -> {
@@ -459,12 +454,7 @@ private fun ChannelContent(
             if (state.shortsCards.isEmpty()) {
                 val shortsError = state.shortsError
                 if (state.shortsLoading) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
-                    }
+                    LoadingState()
                 } else if (shortsError != null) {
                     ErrorState(
                         message = shortsError,
@@ -521,12 +511,7 @@ private fun ChannelContent(
                     // Playlists load lazily on first tab selection — spinner
                     // while the load is in flight, so the placeholder below
                     // only appears for a genuinely empty channel.
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
-                    }
+                    LoadingState()
                 } else if (playlistsError != null) {
                     ErrorState(
                         message = playlistsError,
@@ -573,12 +558,7 @@ private fun ChannelContent(
                 if (state.contentLoading) {
                     //Initial load or retry in flight — spinner takes priority
                     //over a stale error so the retry press has feedback.
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
-                    }
+                    LoadingState()
                 } else if (contentError != null) {
                     ErrorState(
                         message = contentError,
