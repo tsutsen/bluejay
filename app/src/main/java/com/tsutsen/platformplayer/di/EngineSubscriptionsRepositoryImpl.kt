@@ -295,20 +295,24 @@ class EngineSubscriptionsRepositoryImpl
             if (!durationEnriching.compareAndSet(false, true)) return
             scope.launch(Dispatchers.IO) {
                 try {
+                    // Take the slice BEFORE marking URLs as attempted; the
+                    // old order marked every missing URL for the whole page
+                    // and then fetched only the first ten, so the rest never
+                    // got a duration in that session.
                     val targets =
                         contents
                             .filterIsInstance<IPlatformVideo>()
                             .filter { it.duration <= 0 && !it.isLive && it.url.isNotBlank() }
-                            .filter {
-                                durationByUrl[it.url] == null && durationAttempted.add(it.url)
-                            }
-                            .take(10)
+                            .filter { durationByUrl[it.url] == null && it.url !in durationAttempted }
+                            .distinctBy { it.url }
+                            .take(24)
                     var changed = false
                     for (video in targets) {
+                        if (!durationAttempted.add(video.url)) continue
                         try {
                             val details =
                                 StatePlatform.instance
-                                    .getContentDetails(video.url)
+                                    .getContentDetails(video.url, forceRefetch = true)
                                     .await() as? IPlatformVideoDetails
                             if (details != null && details.duration > 0) {
                                 durationByUrl[video.url] = details.duration * 1000
@@ -319,6 +323,8 @@ class EngineSubscriptionsRepositoryImpl
                                     doUpdate = true,
                                 )
                                 changed = true
+                            } else {
+                                Logger.i(TAG, "Details returned no duration for '${video.name}' (${video.url})")
                             }
                         } catch (e: Exception) {
                             Logger.w(TAG, "Failed to resolve duration for ${video.url}", e)
