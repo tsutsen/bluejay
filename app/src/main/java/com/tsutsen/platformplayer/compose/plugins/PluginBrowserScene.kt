@@ -429,6 +429,9 @@ fun PluginDetailScene(
                     // row with version, author and the (clickable)
                     // source URL.
                     Card(
+                        // Tokenized like every other container: the default
+                        // Card shape ignored the user's corner rounding.
+                        shape = RoundedCornerShape(BluejayTokens().radius.md),
                         colors =
                             CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainer,

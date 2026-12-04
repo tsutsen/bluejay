@@ -70,14 +70,16 @@ import com.tsutsen.platformplayer.core.designsystem.theme.surfaceOutline
 import com.tsutsen.platformplayer.core.model.Card
 
 /**
- * The standard gap between a [ContentCard] edge and the cards laid on it:
- * the difference of their corner radii. Both radii rescale with the user's
- * corner rounding setting, so the inset tracks them (sharp rounding = zero
- * gap, extra rounding = a wider gap).
+ * The fixed inset between a [ContentCard] edge and the cards laid on it.
+ *
+ * This is a layout constant, NOT derived from the rounding setting: the
+ * earlier `card - sm` rule collapsed the gap to ~0 at the minimum rounding
+ * and grew it disproportionately at high rounding. Instead, the panel's own
+ * radius is derived from the inner card radius plus this gap
+ * (`outer = inner + gap`), so corners stay concentric at every rounding
+ * level while the padding itself stays stable.
  */
-@Composable
-fun ContentCardInnerGap(): Dp =
-    (BluejayTokens().radius.card - BluejayTokens().radius.sm).coerceAtLeast(0.dp)
+fun ContentCardInnerGap(): Dp = Tokens.SpaceSm
 
 /**
  * Content-area card: the rounded [surfaceContainer] panel that a scrolling
@@ -103,6 +105,15 @@ fun ContentCard(
         fallbackColor = MaterialTheme.colorScheme.surfaceContainer,
         fallbackContent = MaterialTheme.colorScheme.onSurface,
     )
+    // Concentric corners: the panel radius follows the inner video-card
+    // radius plus the fixed inset, instead of a fixed token with the inset
+    // derived from it. At zero rounding the inset must not leave the panel
+    // rounded while its cards are square.
+    val innerRadius = BluejayTokens().radius.sm
+    val panelShape =
+        RoundedCornerShape(
+            if (innerRadius <= 0.dp) 0.dp else innerRadius + ContentCardInnerGap(),
+        )
     Box(
         modifier =
             modifier
@@ -112,12 +123,12 @@ fun ContentCard(
                     end = Tokens.SpaceLg,
                     bottom = Tokens.SpaceLg,
                 )
-                .clip(RoundedCornerShape(BluejayTokens().radius.card))
+                .clip(panelShape)
                 .background(theme.color)
                 // Texture stays on the existing modifier (it reads the skin's
                 // decoded bitmap); the packed theme carries color/text/border.
                 .surfaceTexture(SurfaceKeys.VIDEO_CARD)
-                .surfaceOutline(SurfaceKeys.VIDEO_CARD, MaterialTheme.shapes.large),
+                .surfaceOutline(SurfaceKeys.VIDEO_CARD, panelShape),
     ) {
         CompositionLocalProvider(LocalContentColor provides theme.contentColor) {
             content()
