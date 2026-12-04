@@ -95,6 +95,7 @@ fun PluginBrowserScene(onBack: (() -> Unit)? = null) {
             configUrl = selectedPluginUrl!!,
             installedPlugins = installedPlugins.value,
             onBack = { selectedPluginUrl = null },
+            onUninstalled = { refreshKey++ },
         )
         return
     }
@@ -275,6 +276,9 @@ fun PluginDetailScene(
     // screen inside its own overlay; navigating would land on the hidden
     // screen underneath it).
     onLogin: ((SourcePluginConfig) -> Unit)? = null,
+    // Called after a third-party plugin is uninstalled, before [onBack], so
+    // the plugin list can refresh (the store changed underneath it).
+    onUninstalled: (() -> Unit)? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -669,6 +673,7 @@ fun PluginDetailScene(
                                                         StatePlatform.instance.updateAvailableClients(context)
                                                     }
                                                     UIDialogs.toast(context, "${c.name} uninstalled")
+                                                    onUninstalled?.invoke()
                                                     onBack()
                                                 } catch (e: Exception) {
                                                     Logger.e(TAG, "Uninstall failed", e)
