@@ -397,6 +397,13 @@ fun PluginDetailScene(
                 ) {
                     // Action-button state — the buttons themselves are
                     // rendered at the top, right under the description card.
+                    // Built-in sources live in the APK and are reinstalled on
+                    // the next embedded-plugin pass, so uninstalling them is
+                    // not offered.
+                    val isBuiltIn =
+                        remember(config!!.id) {
+                            StatePlugins.instance.getEmbeddedSources(context).containsKey(config!!.id)
+                        }
                     val hasAuth =
                         remember(config!!.id, authVersion) {
                             StatePlugins.instance.getPlugin(config!!.id)?.getAuth() != null
@@ -474,9 +481,9 @@ fun PluginDetailScene(
                     }
 
                     // Primary actions share one row: update, login/logout and
-                    // uninstall. Each takes an equal third (two thirds when the
-                    // plugin has no authentication) and stretches to the tallest
-                    // label so the row stays level.
+                    // (for third-party plugins) uninstall. Each visible button
+                    // takes an equal share and stretches to the tallest label
+                    // so the row stays level.
                     Row(
                         modifier =
                             Modifier
@@ -644,30 +651,53 @@ fun PluginDetailScene(
                             }
                         }
 
-                        // Uninstall
-                        OutlinedButton(
-                            onClick = {
-                                Logger.i(TAG, "Uninstall button clicked")
-                                // TODO: Implement uninstall functionality
-                            },
-                            modifier =
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            contentPadding =
-                                PaddingValues(horizontal = Tokens.SpaceSm, vertical = Tokens.SpaceSm),
-                            colors =
-                                ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error,
-                                ),
-                        ) {
-                            Text(
-                                "Uninstall",
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
+                        // Uninstall (third-party plugins only: built-in
+                        // sources are part of the APK and cannot be removed).
+                        if (!isBuiltIn) {
+                            OutlinedButton(
+                                onClick = {
+                                    val c = config ?: return@OutlinedButton
+                                    Logger.i(TAG, "Uninstall requested for ${c.name} (${c.id})")
+                                    UIDialogs.showConfirmationDialog(
+                                        context,
+                                        "Uninstall ${c.name}? Its subscriptions will stop updating.",
+                                        onConfirm = {
+                                            coroutineScope.launch {
+                                                try {
+                                                    withContext(Dispatchers.IO) {
+                                                        StatePlugins.instance.deletePlugin(c.id)
+                                                        StatePlatform.instance.updateAvailableClients(context)
+                                                    }
+                                                    UIDialogs.toast(context, "${c.name} uninstalled")
+                                                    onBack()
+                                                } catch (e: Exception) {
+                                                    Logger.e(TAG, "Uninstall failed", e)
+                                                    UIDialogs.toast(context, "Uninstall failed: ${e.message}")
+                                                }
+                                            }
+                                        },
+                                        onCancel = {},
+                                    )
+                                },
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                contentPadding =
+                                    PaddingValues(horizontal = Tokens.SpaceSm, vertical = Tokens.SpaceSm),
+                                colors =
+                                    ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error,
+                                    ),
+                            ) {
+                                Text(
+                                    "Uninstall",
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
                         }
                     }
 
