@@ -733,12 +733,10 @@ class StatePlugins {
     fun deletePlugin(id: String) {
         synchronized(_pluginScripts) {
             _pluginScripts.deleteFile(id);
-            iconsDir.deleteIconBinary(id);
             val plugins = _plugins.findItems { it.config.id == id };
             for(plugin in plugins)
                 _plugins.delete(plugin);
         }
-        _updatesAvailableMap.remove(id);
     }
     fun createPlugin(config: SourcePluginConfig, script: String, icon: ByteArray? = null, reinstall: Boolean = false, flags: List<String> = listOf()) : Throwable? {
         try {
