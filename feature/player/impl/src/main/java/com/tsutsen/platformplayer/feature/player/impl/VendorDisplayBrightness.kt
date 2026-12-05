@@ -1,6 +1,7 @@
 package com.tsutsen.platformplayer.feature.player.impl
 
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
@@ -38,6 +39,9 @@ internal object VendorDisplayBrightness {
     private const val MIN_INTERVAL_MS = 40L
 
     private val handler = Handler(Looper.getMainLooper())
+    private val workerThread =
+        HandlerThread("VendorDisplayBrightness").apply { start() }
+    private val worker = Handler(workerThread.looper)
 
     @Volatile
     private var resolved = false
@@ -53,7 +57,7 @@ internal object VendorDisplayBrightness {
             val value = pending ?: return@Runnable
             pending = null
             lastSentAt = SystemClock.uptimeMillis()
-            send(value)
+            worker.post { send(value) }
         }
 
     fun isAvailable(): Boolean = resolve() != null
@@ -71,7 +75,8 @@ internal object VendorDisplayBrightness {
             pending = null
             handler.removeCallbacks(flushPending)
             lastSentAt = now
-            return send(v)
+            worker.post { send(v) }
+            return true
         }
         pending = v
         handler.removeCallbacks(flushPending)
