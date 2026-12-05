@@ -138,3 +138,9 @@ object PlayerRepositoryModule {
 interface SettingsRepositoryEntryPoint {
     fun settingsRepository(): SettingsRepository
 }
+
+@dagger.hilt.EntryPoint
+@InstallIn(SingletonComponent::class)
+interface LibraryRepositoryEntryPoint {
+    fun libraryRepository(): LibraryRepository
+}

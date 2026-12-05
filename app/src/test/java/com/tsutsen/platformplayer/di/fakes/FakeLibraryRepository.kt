@@ -51,6 +51,28 @@ class FakeLibraryRepository : LibraryRepository {
         return id
     }
 
+    override suspend fun importPlaylist(
+        name: String,
+        videos: List<VideoCard>,
+        thumbnailUrl: String?,
+    ): Long {
+        val existing =
+            playlistsState.value.entries.firstOrNull { it.value.first.name == name }
+        val id = existing?.key ?: createPlaylist(name)
+        val current = playlistsState.value.getValue(id)
+        val merged = (current.second + videos).distinctBy { it.id }
+        playlistsState.value =
+            playlistsState.value + (
+                id to (
+                    current.first.copy(
+                        thumbnail = current.first.thumbnail ?: thumbnailUrl,
+                        videoCount = merged.size,
+                    ) to merged
+                )
+            )
+        return id
+    }
+
     override suspend fun addVideoToPlaylist(playlistId: Long, video: VideoCard) {}
     override suspend fun removeVideoFromPlaylist(playlistId: Long, url: String) {}
     override fun observePlaylistStats(playlistId: Long): Flow<PlaylistStats> = flowOf(PlaylistStats(0, 0))

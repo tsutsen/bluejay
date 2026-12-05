@@ -51,6 +51,9 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlist_videos WHERE playlistId = :playlistId ORDER BY videoOrder ASC")
     fun observeVideos(playlistId: Long): Flow<List<PlaylistVideoEntity>>
 
+    @Query("SELECT * FROM playlist_videos WHERE playlistId = :playlistId ORDER BY videoOrder ASC")
+    suspend fun getVideos(playlistId: Long): List<PlaylistVideoEntity>
+
     @Query("SELECT * FROM playlist_videos WHERE playlistId = :playlistId ORDER BY videoOrder ASC LIMIT :limit OFFSET :offset")
     suspend fun getVideosPaginated(
         playlistId: Long,

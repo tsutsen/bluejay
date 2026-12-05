@@ -77,6 +77,19 @@ interface LibraryRepository {
         description: String? = null,
     ): Long
 
+    /**
+     * Imports a source playlist into the local library. Merges into an
+     * existing playlist with the same name (appending missing videos) so
+     * re-importing the same list does not create duplicates.
+     *
+     * @return the local playlist id.
+     */
+    suspend fun importPlaylist(
+        name: String,
+        videos: List<VideoCard>,
+        thumbnailUrl: String? = null,
+    ): Long
+
     suspend fun addVideoToPlaylist(
         playlistId: Long,
         video: VideoCard,

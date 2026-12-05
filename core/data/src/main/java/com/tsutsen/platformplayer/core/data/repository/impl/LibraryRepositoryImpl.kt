@@ -233,6 +233,63 @@ class LibraryRepositoryImpl
             return playlistDao.insert(entity)
         }
 
+        override suspend fun importPlaylist(
+            name: String,
+            videos: List<VideoCard>,
+            thumbnailUrl: String?,
+        ): Long =
+            withContext(Dispatchers.IO) {
+                val existing = playlistDao.getByName(name)
+                val playlistId =
+                    existing?.id
+                        ?: playlistDao.insert(
+                            PlaylistEntity(
+                                name = name,
+                                thumbnailUrl = thumbnailUrl,
+                                videoCount = 0,
+                            ),
+                        )
+                if (existing == null || (thumbnailUrl != null && existing.thumbnailUrl == null)) {
+                    playlistDao.getById(playlistId)?.let {
+                        playlistDao.update(
+                            it.copy(thumbnailUrl = it.thumbnailUrl ?: thumbnailUrl),
+                        )
+                    }
+                }
+
+                val existingUrls = playlistDao.getVideos(playlistId).mapTo(HashSet()) { it.contentUrl }
+                val toAdd = videos.distinctBy { it.url }.filter { it.url !in existingUrls }
+                if (toAdd.isNotEmpty()) {
+                    val startOrder = playlistDao.nextVideoOrder(playlistId)
+                    playlistDao.insertVideos(
+                        toAdd.mapIndexed { index, video ->
+                            PlaylistVideoEntity(
+                                playlistId = playlistId,
+                                videoOrder = startOrder + index,
+                                contentUrl = video.url,
+                                title = video.title,
+                                author = video.author,
+                                authorUrl = video.authorUrl,
+                                thumbnailUrl = video.thumbnailUrl,
+                                durationMs = video.durationMs ?: 0L,
+                                viewCount = video.viewCount ?: 0L,
+                                postedAt = video.publishedAt ?: 0L,
+                            )
+                        },
+                    )
+                }
+
+                playlistDao.getById(playlistId)?.let {
+                    playlistDao.update(
+                        it.copy(
+                            videoCount = playlistDao.countVideos(playlistId),
+                            updatedAt = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+                playlistId
+            }
+
         override suspend fun addVideoToPlaylist(
             playlistId: Long,
             video: VideoCard,

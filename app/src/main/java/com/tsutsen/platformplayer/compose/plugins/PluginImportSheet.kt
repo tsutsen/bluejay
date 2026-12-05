@@ -39,10 +39,13 @@ import coil.compose.AsyncImage
 import com.tsutsen.platformplayer.UIDialogs
 import com.tsutsen.platformplayer.api.media.models.channels.IPlatformChannel
 import com.tsutsen.platformplayer.api.media.models.playlists.IPlatformPlaylistDetails
+import com.tsutsen.platformplayer.api.media.models.video.SerializedPlatformVideo
 import com.tsutsen.platformplayer.api.media.platforms.js.SourcePluginConfig
 import com.tsutsen.platformplayer.core.designsystem.component.InlineLoadingIndicator
 import com.tsutsen.platformplayer.core.designsystem.theme.BluejayTokens
 import com.tsutsen.platformplayer.core.designsystem.theme.Tokens
+import com.tsutsen.platformplayer.core.model.VideoCard
+import com.tsutsen.platformplayer.di.LibraryRepositoryEntryPoint
 import com.tsutsen.platformplayer.logging.Logger
 import com.tsutsen.platformplayer.states.StatePlatform
 import com.tsutsen.platformplayer.states.StatePlaylists
@@ -101,6 +104,13 @@ fun PluginImportSheet(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val libraryRepository =
+        remember(context) {
+            dagger.hilt.EntryPoints.get(
+                context.applicationContext,
+                LibraryRepositoryEntryPoint::class.java,
+            ).libraryRepository()
+        }
 
     var importTotal by remember { mutableIntStateOf(-1) }
     var importItems by remember { mutableStateOf<List<ImportItem>>(emptyList()) }
@@ -347,10 +357,26 @@ fun PluginImportSheet(
                                             }
 
                                             is ImportPlaylist -> {
-                                                StatePlaylists.instance.createOrUpdatePlaylist(
-                                                    item.details.toPlaylist(),
-                                                    true,
+                                                val playlist = item.details.toPlaylist()
+                                                // The Library screen reads Room,
+                                                // not the legacy StatePlaylists
+                                                // store. Import there first so
+                                                // the playlists actually appear.
+                                                libraryRepository.importPlaylist(
+                                                    name = playlist.name,
+                                                    videos = playlist.videos.map { it.toVideoCard() },
+                                                    thumbnailUrl = item.thumbnail,
                                                 )
+                                                // Keep the legacy store in sync for
+                                                // downloads/queue consumers.
+                                                runCatching {
+                                                    StatePlaylists.instance.createOrUpdatePlaylist(
+                                                        playlist,
+                                                        true,
+                                                    )
+                                                }.onFailure {
+                                                    Logger.w(TAG, "Legacy playlist mirror failed", it)
+                                                }
                                             }
                                         }
                                         success++
@@ -394,3 +420,21 @@ fun PluginImportSheet(
         }
     }
 }
+
+/** Engine playlist video → the library's card/row shape. */
+private fun SerializedPlatformVideo.toVideoCard(): VideoCard =
+    VideoCard(
+        id = url,
+        title = name,
+        thumbnailUrl = thumbnails.getHQThumbnail() ?: thumbnails.getLQThumbnail(),
+        author = author.name,
+        authorUrl = author.url,
+        authorThumbnailUrl = author.thumbnail,
+        durationMs = duration.takeIf { it > 0 }?.times(1000),
+        viewCount = viewCount.takeIf { it > 0 },
+        publishedAt = datetime?.toInstant()?.toEpochMilli(),
+        url = url,
+        isLive = isLive,
+        isClip = url.contains("/clip/"),
+        sourceId = id.pluginId,
+    )
