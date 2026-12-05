@@ -31,11 +31,21 @@ import kotlinx.serialization.json.jsonPrimitive
  * Export is a ZIP archive so binary assets travel with the theme:
  *
  * ```
- * manifest.json          type + format version
- * theme.json             the serialized CustomTheme (no device paths)
- * fonts/<name>.ttf       the theme's custom font, if any
- * textures/<key>.jpg     per-surface textures, if any
+ * manifest.json                          type + format version + asset list
+ * theme.json                             the serialized CustomTheme (no device paths)
+ * fonts/<name>.<ext>                     the theme's custom font, if any
+ * textures/<surface>/texture.<ext>       per-surface textures, if any
  * ```
+ *
+ * The manifest's `assets` list is the authoritative mapping from a logical
+ * asset id (`font`, `surface:<key>:texture`) to a zip entry. Adding a new
+ * texture layer later means adding an id/slot and a field on the theme model;
+ * the archive layout does not need to be re-parsed by filename heuristics.
+ *
+ * Version policy: bump [THEME_VERSION] whenever a new asset slot or theme
+ * field that carries an asset is introduced. Older builds reject the newer
+ * archive instead of silently importing it, dropping the unknown assets and
+ * writing that loss back on the next export.
  *
  * Import also accepts the older single-file JSON envelope (with its base64
  * `fontData`) and a bare CustomTheme object, so pre-ZIP exports keep working.
@@ -44,18 +54,31 @@ import kotlinx.serialization.json.jsonPrimitive
 internal data class ThemeTransferEnvelope(
     /** Always [THEME_TYPE]; rejected on import if it differs. */
     @SerialName("type") val type: String = THEME_TYPE,
-    /** Envelope version; 2 added per-theme thumbnails/font/rounding. */
-    @SerialName("version") val version: Int = 2,
+    /** Envelope version; 3 introduced the manifest asset list. */
+    @SerialName("version") val version: Int = THEME_VERSION,
     /** The exported theme, exactly as it is persisted. */
     @SerialName("theme") val theme: CustomTheme,
     /** Base64 bytes of the theme's custom font file (legacy JSON exports). */
     @SerialName("fontData") val fontData: String? = null,
 )
 
+/**
+ * One binary asset inside the archive. [id] is a logical slot, [path] the zip
+ * entry. Ids are namespaced so new overlay layers can be added without
+ * changing how existing assets are resolved.
+ */
+@Serializable
+internal data class ThemeAsset(
+    val id: String,
+    val path: String,
+)
+
 @Serializable
 private data class ThemeManifest(
     val type: String = THEME_TYPE,
     val version: Int = THEME_VERSION,
+    /** Empty in older archives: those fall back to the legacy `fonts/`/`textures/` layout. */
+    val assets: List<ThemeAsset> = emptyList(),
 )
 
 /** A parsed legacy JSON export plus its optional embedded font bytes. */
@@ -67,16 +90,33 @@ internal data class ImportedTheme(
 private const val THEME_TYPE = "bluejay-theme"
 
 /**
- * 2 = theme carries its own thumbnail/font/rounding settings; the ZIP layout
- * also adds `manifest.json`, `fonts/` and `textures/`. Older JSON files still
- * import (their new fields default to null).
+ * 2 = theme carries its own thumbnail/font/rounding settings and the ZIP
+ * layout adds `manifest.json`, `fonts/` and `textures/`.
+ * 3 = manifest carries a logical asset list; older values still import.
  */
-private const val THEME_VERSION = 2
+private const val THEME_VERSION = 3
 
 private const val ZIP_MANIFEST = "manifest.json"
 private const val ZIP_THEME = "theme.json"
 private const val ZIP_FONTS = "fonts/"
 private const val ZIP_TEXTURES = "textures/"
+
+/** Manifest asset ids. Future overlays use e.g. `surface:<key>:overlay`. */
+private const val ASSET_FONT = "font"
+private const val ASSET_SURFACE_PREFIX = "surface:"
+private const val ASSET_SURFACE_TEXTURE_SUFFIX = ":texture"
+
+/** Zip entry name for a surface's base texture. */
+private const val TEXTURE_SLOT = "texture"
+
+private val TEXTURE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
+private val FONT_EXTENSIONS = setOf("ttf", "otf")
+private val SAFE_KEY = Regex("[A-Za-z0-9_-]{1,64}")
+
+/** Bounds for hostile/oversized archives; refused as a whole on overflow. */
+private const val MAX_ARCHIVE_ENTRIES = 256
+private const val MAX_ENTRY_BYTES = 16L * 1024 * 1024
+private const val MAX_ARCHIVE_BYTES = 64L * 1024 * 1024
 
 private val themeJson = Json {
     ignoreUnknownKeys = true
@@ -126,19 +166,23 @@ private fun readLegacyJsonTheme(
 ): CustomTheme? {
     val imported = decodeImportedTheme(text) ?: return null
     val id = freshThemeId(imported.theme.id, existingIds)
-    var theme = imported.theme.copy(id = id)
+    // JSON exports cannot carry texture files: drop any absolute paths they
+    // may contain instead of importing dangling/host paths.
+    var theme =
+        imported.theme.copy(
+            id = id,
+            surfaceStyles = imported.theme.surfaceStyles.mapValues { (_, style) ->
+                style.copy(texturePath = null)
+            },
+        )
     val fontBytes =
         imported.fontData?.let { encoded ->
             runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull()
         }
-    val oldName = theme.customFont
     theme =
         if (fontBytes != null) {
-            val ext = oldName?.substringAfterLast('.', "ttf") ?: "ttf"
-            val stem = fontStem(oldName) ?: "font"
-            theme.copy(
-                customFont = ThemeFontStorage.write(context, "${id}_${stem}.$ext", fontBytes),
-            )
+            val name = fontFileName(id, imported.theme.customFont ?: "font.ttf")
+            theme.copy(customFont = ThemeFontStorage.write(context, name, fontBytes))
         } else {
             theme.copy(customFont = null)
         }
@@ -163,38 +207,108 @@ private fun readThemeZip(
     if (decoded.name.isBlank()) return null
 
     val id = freshThemeId(decoded.id, existingIds)
-    var theme = decoded.copy(id = id, customFont = null)
+    // theme.json should not carry device paths, but never trust it: assets
+    // are re-linked from archive entries below.
+    var theme =
+        decoded.copy(
+            id = id,
+            customFont = null,
+            surfaceStyles = decoded.surfaceStyles.mapValues { (_, style) ->
+                style.copy(texturePath = null)
+            },
+        )
 
-    // Custom font.
+    theme =
+        if (manifest.assets.isEmpty()) {
+            applyLegacyAssets(context, theme, id, entries)
+        } else {
+            applyManifestAssets(context, theme, id, manifest.assets, entries)
+        }
+    return theme
+}
+
+/**
+ * Current layout: resolve each logical asset id to its entry. Unknown ids are
+ * ignored, so a reader that understands version N can still load a manifest
+ * that only adds assets it does not know about (the version gate makes that
+ * a non-issue for user data, but it keeps the parser lenient).
+ */
+private fun applyManifestAssets(
+    context: Context,
+    theme: CustomTheme,
+    themeId: String,
+    assets: List<ThemeAsset>,
+    entries: Map<String, ByteArray>,
+): CustomTheme {
+    var result = theme
+    for (asset in assets) {
+        if (!isSafeArchivePath(asset.path)) continue
+        val bytes = entries[asset.path] ?: continue
+        if (asset.id == ASSET_FONT) {
+            val name = fontFileName(themeId, asset.path)
+            ThemeFontStorage.write(context, name, bytes)?.let { result = result.copy(customFont = it) }
+            continue
+        }
+        val key = parseSurfaceTextureAssetId(asset.id) ?: continue
+        val path =
+            saveTexture(context, themeId, key, extensionOf(asset.path), bytes) ?: continue
+        result = result.withSurfaceTexture(key, path)
+    }
+    return result
+}
+
+/** Pre-3 layout: first `fonts/` entry plus flat `textures/<key>.<ext>` files. */
+private fun applyLegacyAssets(
+    context: Context,
+    theme: CustomTheme,
+    themeId: String,
+    entries: Map<String, ByteArray>,
+): CustomTheme {
+    var result = theme
     entries.entries
-        .firstOrNull { it.key.startsWith(ZIP_FONTS) && !it.key.endsWith("/") }
+        .firstOrNull {
+            it.key.startsWith(ZIP_FONTS) &&
+                !it.key.endsWith("/") &&
+                isSafeArchivePath(it.key)
+        }
         ?.let { (entryName, fontBytes) ->
-            val fileName = entryName.removePrefix(ZIP_FONTS)
-            if (fileName.isNotBlank()) {
-                theme =
-                    theme.copy(
-                        customFont =
-                            ThemeFontStorage.write(context, "${id}_$fileName", fontBytes),
-                    )
+            val name = fontFileName(themeId, entryName)
+            ThemeFontStorage.write(context, name, fontBytes)?.let {
+                result = result.copy(customFont = it)
             }
         }
 
-    // Per-surface textures: written to the same layout the editor uses
-    // (filesDir/theme_textures/<themeId>/<key>.<ext>) and re-linked in the
-    // imported theme.
-    var styles = theme.surfaceStyles
     for ((entryName, textureBytes) in entries) {
         if (!entryName.startsWith(ZIP_TEXTURES) || entryName.endsWith("/")) continue
+        if (!isSafeArchivePath(entryName)) continue
         val fileName = entryName.removePrefix(ZIP_TEXTURES)
-        val key = fileName.substringBeforeLast('.')
-        if (key.isBlank()) continue
-        val ext = fileName.substringAfterLast('.', "jpg").ifBlank { "jpg" }
-        val path = saveTexture(context, id, key, ext, textureBytes) ?: continue
-        val base = styles[key] ?: SurfaceStyle()
-        styles = styles + (key to base.copy(texturePath = path))
+        if (fileName.contains('/')) continue
+        val key = fileName.substringBeforeLast('.').takeIf { isSafeAssetKey(it) } ?: continue
+        val path =
+            saveTexture(context, themeId, key, extensionOf(fileName), textureBytes) ?: continue
+        result = result.withSurfaceTexture(key, path)
     }
-    if (styles !== theme.surfaceStyles) theme = theme.copy(surfaceStyles = styles)
-    return theme
+    return result
+}
+
+private fun surfaceTextureAssetId(key: String): String =
+    "$ASSET_SURFACE_PREFIX$key$ASSET_SURFACE_TEXTURE_SUFFIX"
+
+private fun parseSurfaceTextureAssetId(id: String): String? {
+    if (!id.startsWith(ASSET_SURFACE_PREFIX) || !id.endsWith(ASSET_SURFACE_TEXTURE_SUFFIX)) {
+        return null
+    }
+    val key =
+        id.substring(
+            ASSET_SURFACE_PREFIX.length,
+            id.length - ASSET_SURFACE_TEXTURE_SUFFIX.length,
+        )
+    return key.takeIf { isSafeAssetKey(it) }
+}
+
+private fun CustomTheme.withSurfaceTexture(key: String, path: String): CustomTheme {
+    val base = surfaceStyles[key] ?: SurfaceStyle()
+    return copy(surfaceStyles = surfaceStyles + (key to base.copy(texturePath = path)))
 }
 
 private fun freshThemeId(id: String, existingIds: Set<String>): String {
@@ -211,6 +325,36 @@ private fun fontStem(name: String?): String? =
         ?.substringBeforeLast('_')
         ?.takeIf { it.isNotBlank() }
 
+/** Build a safe on-disk font name from an archive entry (never a raw path). */
+private fun fontFileName(themeId: String, archivePath: String): String {
+    val base = archivePath.substringAfterLast('/').ifBlank { "font.ttf" }
+    val ext =
+        base.substringAfterLast('.', "").lowercase().takeIf { it in FONT_EXTENSIONS } ?: "ttf"
+    val stem =
+        base.substringBeforeLast('.', base)
+            .replace(Regex("[^A-Za-z0-9_-]+"), "-")
+            .trim('-')
+            .ifEmpty { "font" }
+    return "${themeId}_$stem.$ext"
+}
+
+private fun isSafeAssetKey(key: String): Boolean = SAFE_KEY.matches(key)
+
+/**
+ * Reject absolute paths, drive letters and `..` segments. Zip entry names are
+ * attacker-controlled, so nothing derived from them may escape the target dir.
+ */
+private fun isSafeArchivePath(path: String): Boolean =
+    path.isNotBlank() &&
+        !path.startsWith('/') &&
+        !path.startsWith('\\') &&
+        !path.contains('\\') &&
+        !path.contains(':') &&
+        path.split('/').none { it.isEmpty() || it == "." || it == ".." }
+
+private fun extensionOf(path: String): String =
+    path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
+
 private fun saveTexture(
     context: Context,
     themeId: String,
@@ -219,8 +363,10 @@ private fun saveTexture(
     bytes: ByteArray,
 ): String? =
     runCatching {
+        if (!isSafeAssetKey(key)) return null
+        val safeExt = ext.takeIf { it in TEXTURE_EXTENSIONS } ?: "jpg"
         val dir = File(File(context.filesDir, "theme_textures"), themeId).apply { mkdirs() }
-        val file = File(dir, "$key.$ext")
+        val file = File(dir, "$key.$safeExt")
         file.writeBytes(bytes)
         if (file.length() == 0L) {
             file.delete()
@@ -233,16 +379,40 @@ private fun saveTexture(
 private fun unzip(bytes: ByteArray): Map<String, ByteArray>? =
     runCatching {
         val result = LinkedHashMap<String, ByteArray>()
+        var remaining = MAX_ARCHIVE_BYTES
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             var entry: ZipEntry? = zip.nextEntry
+            var count = 0
             while (entry != null) {
-                if (!entry.isDirectory) result[entry.name] = zip.readBytes()
+                if (++count > MAX_ARCHIVE_ENTRIES) return null
+                if (!entry.isDirectory && isSafeArchivePath(entry.name)) {
+                    val data =
+                        zip.readBounded(minOf(remaining, MAX_ENTRY_BYTES)) ?: return null
+                    remaining -= data.size
+                    result[entry.name] = data
+                }
                 zip.closeEntry()
                 entry = zip.nextEntry
             }
         }
         result
     }.getOrNull()
+
+/** Reads at most [maxBytes]; returning null aborts an oversized archive. */
+private fun ZipInputStream.readBounded(maxBytes: Long): ByteArray? {
+    if (maxBytes <= 0L) return null
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0L
+    while (true) {
+        val read = read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) return null
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
 
 private fun ByteArray.startsWithZipSignature(): Boolean =
     size >= 4 &&
@@ -251,42 +421,35 @@ private fun ByteArray.startsWithZipSignature(): Boolean =
         this[2] == 0x03.toByte() &&
         this[3] == 0x04.toByte()
 
+/** A resolved asset plus the bytes to write at its entry. */
+private class PendingAsset(
+    val asset: ThemeAsset,
+    val bytes: ByteArray,
+)
+
 /**
  * Share a theme as a ZIP archive: written to the cache "shares" dir (same spot
  * the library backup exporter uses), exposed through the app's FileProvider
  * and handed to the system share sheet.
  */
 internal fun exportTheme(context: Context, theme: CustomTheme) {
+    val assets = collectAssets(context, theme)
     val shareDir = File(context.cacheDir, "shares").apply { mkdirs() }
     val safeName = theme.name.replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').ifEmpty { "theme" }
     val file = File(shareDir, "bluejay-theme-$safeName.zip")
     file.outputStream().use { output ->
         ZipOutputStream(output).use { zip ->
             zip.putNextEntry(ZipEntry(ZIP_MANIFEST))
-            zip.write(themeJson.encodeToString(ThemeManifest()).toByteArray())
+            zip.write(themeJson.encodeToString(ThemeManifest(assets = assets.map { it.asset })).toByteArray())
             zip.closeEntry()
 
             zip.putNextEntry(ZipEntry(ZIP_THEME))
             zip.write(themeJson.encodeToString(neutralizePaths(theme)).toByteArray())
             zip.closeEntry()
 
-            theme.customFont?.let { name ->
-                ThemeFontStorage.readBytes(context, name)?.let { bytes ->
-                    val ext = name.substringAfterLast('.', "ttf")
-                    val stem = fontStem(name) ?: "font"
-                    zip.putNextEntry(ZipEntry("$ZIP_FONTS$stem.$ext"))
-                    zip.write(bytes)
-                    zip.closeEntry()
-                }
-            }
-
-            for ((key, style) in theme.surfaceStyles) {
-                val path = style.texturePath ?: continue
-                val texture = File(path)
-                if (!texture.isFile) continue
-                val ext = texture.extension.ifBlank { "jpg" }
-                zip.putNextEntry(ZipEntry("$ZIP_TEXTURES$key.$ext"))
-                zip.write(texture.readBytes())
+            for (pending in assets) {
+                zip.putNextEntry(ZipEntry(pending.asset.path))
+                zip.write(pending.bytes)
                 zip.closeEntry()
             }
         }
@@ -319,9 +482,40 @@ internal fun exportTheme(context: Context, theme: CustomTheme) {
     context.startActivity(Intent.createChooser(intent, null))
 }
 
+/** Collects every binary the theme references, with its logical id. */
+private fun collectAssets(context: Context, theme: CustomTheme): List<PendingAsset> {
+    val assets = ArrayList<PendingAsset>()
+    theme.customFont?.let { name ->
+        ThemeFontStorage.readBytes(context, name)?.let { bytes ->
+            if (bytes.isNotEmpty()) {
+                val ext =
+                    name.substringAfterLast('.', "").lowercase()
+                        .takeIf { it in FONT_EXTENSIONS } ?: "ttf"
+                val stem = fontStem(name) ?: "font"
+                assets += PendingAsset(ThemeAsset(ASSET_FONT, "$ZIP_FONTS$stem.$ext"), bytes)
+            }
+        }
+    }
+    for ((key, style) in theme.surfaceStyles) {
+        if (!isSafeAssetKey(key)) continue
+        val path = style.texturePath ?: continue
+        val texture = File(path)
+        if (!texture.isFile) continue
+        val ext = texture.extension.lowercase().takeIf { it in TEXTURE_EXTENSIONS } ?: "jpg"
+        assets +=
+            PendingAsset(
+                ThemeAsset(surfaceTextureAssetId(key), "$ZIP_TEXTURES$key/$TEXTURE_SLOT.$ext"),
+                texture.readBytes(),
+            )
+    }
+    return assets
+}
+
 /**
  * The serialized theme must not leak device file paths: fonts/textures travel
  * as zip entries and are re-linked to local copies on import.
+ *
+ * Any future field that points at a local asset must be nulled here too.
  */
 private fun neutralizePaths(theme: CustomTheme): CustomTheme =
     theme.copy(

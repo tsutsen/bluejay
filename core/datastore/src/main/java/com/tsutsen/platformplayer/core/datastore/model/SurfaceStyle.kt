@@ -5,8 +5,7 @@ import kotlinx.serialization.Serializable
 /**
  * User overrides for one named surface (Settings > Appearance > Surface
  * styles). Null fields fall through to the active theme (Material You /
- * custom theme). Textures are a later phase; this carries color + outline.
- * Surface names live in
+ * custom theme). Surface names live in
  * [com.tsutsen.platformplayer.core.designsystem.theme.SurfaceKeys].
  */
 @Serializable
