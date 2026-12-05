@@ -639,6 +639,8 @@ class MainActivity :
             )
         }
 
+
+
         // Continuation of the swap freeze-frame: if this instance was
         // relaunched onto a new display, cover the fresh content with the
         // snapshot the old instance left behind and fade it out once the
@@ -659,7 +661,7 @@ private fun BluejayMainActivity(
     // slider) follow through the shared flow — apply to this display.
     LaunchedEffect(activity) {
         SystemControls.brightness.collect { v ->
-            v?.let { SystemControls.setWindowBrightness(activity.window, it) }
+            v?.let { SystemControls.applyToWindow(activity.window, it) }
         }
     }
 

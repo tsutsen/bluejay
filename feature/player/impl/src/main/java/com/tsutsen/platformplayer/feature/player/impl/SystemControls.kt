@@ -1,8 +1,11 @@
 package com.tsutsen.platformplayer.feature.player.impl
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.media.AudioManager
+import android.os.Build
 import android.provider.Settings
+import android.view.Display
 import android.view.Window
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,13 +14,14 @@ import kotlinx.coroutines.flow.StateFlow
  * System volume + brightness in one place, shared by the player's gestures
  * and the companion screen's sliders so both move the same knobs.
  *
- * There is no public per-display brightness API, so "all screens" means:
- * the device-wide [Settings.System.SCREEN_BRIGHTNESS] (when the
- * WRITE_SETTINGS grant is in place) plus each window's own
- * [Window.attributes] [android.view.WindowManager.LayoutParams.screenBrightness],
- * applied to every window the app owns (main activity + companion
- * presentation). [applyBrightness] records the value in [brightness] so
- * every observing window follows a change made from either screen.
+ * Brightness is complicated on dual-panel devices: Android 13 only lets the
+ * default display follow [Settings.System.SCREEN_BRIGHTNESS]; the external
+ * panel needs a per-display call. On AYN hardware the vendor Settings app
+ * exposes that through [VendorDisplayBrightness]. Elsewhere we fall back to
+ * each window's [Window.attributes]
+ * [android.view.WindowManager.LayoutParams.screenBrightness].
+ * [applyBrightness] records the value in [brightness] so every observing
+ * window follows a change made from either screen.
  */
 object SystemControls {
 
@@ -38,16 +42,61 @@ object SystemControls {
             else 1f
 
     /**
-     * Set brightness on ALL screens: device-wide when permitted, plus the
-     * caller's [window] (the other windows follow through [brightness]).
+     * Set brightness on ALL screens: the default display through the
+     * device-wide setting (WRITE_SETTINGS) or its window, and the external
+     * panel through the vendor bridge when one exists.
      */
     fun applyBrightness(context: Context, value: Float, window: Window? = null) {
         val v = value.coerceIn(0f, 1f)
         _brightness.value = v
+        val hasExternal = hasExternalDisplay(context)
+        if (hasExternal) VendorDisplayBrightness.request(v)
         if (!setDeviceBrightness(context, v)) {
-            window?.let { setWindowBrightness(it, v) }
+            window?.let { applyToWindow(it, v) }
         }
     }
+
+    /**
+     * Mirrors a brightness value onto one window's display. On dual-panel
+     * AYN hardware the external panel is owned by the vendor bridge, so do
+     * not also set a window override there (the ROM may apply it to the
+     * wrong panel). The default display still follows its window.
+     */
+    fun applyToWindow(window: Window, value: Float) {
+        val v = value.coerceIn(0f, 1f)
+        val displayId = windowDisplayId(window)
+        val external = hasExternalDisplay(window.context)
+        if (
+            external &&
+            displayId != null &&
+            displayId != Display.DEFAULT_DISPLAY &&
+            VendorDisplayBrightness.isAvailable()
+        ) {
+            // Vendor bridge handles this panel; setting a window override
+            // here is what made gestures change the *other* screen.
+            return
+        }
+        setWindowBrightness(window, v)
+    }
+
+    /** True when a powered external display is attached (dual-screen). */
+    fun hasExternalDisplay(context: Context): Boolean =
+        runCatching {
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+                ?: return@runCatching false
+            dm.displays.any { it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON }
+        }.getOrDefault(false)
+
+    /** Display id a window is attached to, when the platform can tell us. */
+    private fun windowDisplayId(window: Window): Int? =
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.context.display?.displayId
+            } else {
+                @Suppress("DEPRECATION")
+                window.windowManager.defaultDisplay.displayId
+            }
+        }.getOrNull()
 
     /** Music stream volume, 0..1. */
     fun getVolume(context: Context): Float {
@@ -86,7 +135,7 @@ object SystemControls {
                 Settings.System.SCREEN_BRIGHTNESS,
                 (value.coerceIn(0f, 1f) * 255).toInt(),
             )
-        }.isSuccess
+        }.getOrDefault(false)
 
     fun getWindowBrightness(window: Window): Float {
         val b = window.attributes.screenBrightness

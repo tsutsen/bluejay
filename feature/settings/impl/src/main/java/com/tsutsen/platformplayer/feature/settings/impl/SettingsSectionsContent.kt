@@ -673,10 +673,13 @@ internal fun SectionItems(
 
             "dual" -> {
                 val settingsContext = LocalContext.current
+                var writeSettingsTick by remember { mutableStateOf(0) }
                 val writeSettingsLauncher =
                     rememberLauncherForActivityResult(
                         ActivityResultContracts.StartActivityForResult(),
-                    ) { }
+                    ) { writeSettingsTick++ }
+                val canWriteSettings =
+                    remember(writeSettingsTick) { writeSettingsGranted(settingsContext) }
                 Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
                     SettingsHeader("General")
                     SettingsSwitchCard(
@@ -689,7 +692,7 @@ internal fun SectionItems(
                             // Device-wide brightness (both screens) needs the
                             // WRITE_SETTINGS grant — ask once when the feature
                             // is turned on.
-                            if (enabled && !writeSettingsGranted(settingsContext)) {
+                            if (enabled && !canWriteSettings) {
                                 writeSettingsLauncher.launch(
                                     Intent(
                                         Settings.ACTION_MANAGE_WRITE_SETTINGS,
@@ -715,6 +718,25 @@ internal fun SectionItems(
                         onClick = { onChoiceSelected(Choice.DUAL_PAGES) },
                         groupPosition = GroupPosition.Last,
                     )
+                }
+                if (state.prefs.dualScreen && !canWriteSettings) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
+                        SettingsHeader("Brightness")
+                        SettingsOptionCard(
+                            icon = Icons.Filled.BrightnessAuto,
+                            title = stringResource(R.string.settings_brightness_permission),
+                            subtitle = stringResource(R.string.settings_brightness_permission_desc),
+                            onClick = {
+                                writeSettingsLauncher.launch(
+                                    Intent(
+                                        Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                                        Uri.parse("package:${settingsContext.packageName}"),
+                                    ),
+                                )
+                            },
+                            groupPosition = GroupPosition.Single,
+                        )
+                    }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
                     SettingsHeader(

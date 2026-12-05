@@ -705,7 +705,7 @@ internal fun CompanionControlsTab(
         SystemControls.brightness.collect { v ->
             v?.let {
                 brightness = it
-                companionWindow?.let { w -> SystemControls.setWindowBrightness(w, it) }
+                companionWindow?.let { w -> SystemControls.applyToWindow(w, it) }
             }
         }
     }

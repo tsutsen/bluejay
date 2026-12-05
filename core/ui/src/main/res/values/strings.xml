@@ -219,6 +219,8 @@
     <string name="settings_done">Done</string>
     <string name="settings_drag_to_reorder_the_bottom_navigation_tabs">Drag to reorder the bottom navigation tabs</string>
     <string name="settings_dual_screen">Dual screen</string>
+    <string name="settings_brightness_permission">Brightness permission</string>
+    <string name="settings_brightness_permission_desc">Allow Bluejay to adjust brightness on both screens</string>
     <string name="settings_dynamic_color">Dynamic color</string>
     <string name="settings_each_zone_in_a_player_can_have_its_unique_gestures">Each zone in a player can have its unique gestures.</string>
     <string name="settings_error_loading_settings_1_s">Error loading settings: %1$s</string>
