@@ -12,6 +12,7 @@ import com.tsutsen.platformplayer.core.datastore.model.SurfaceStyle
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -115,8 +116,8 @@ private val SAFE_KEY = Regex("[A-Za-z0-9_-]{1,64}")
 
 /** Bounds for hostile/oversized archives; refused as a whole on overflow. */
 private const val MAX_ARCHIVE_ENTRIES = 256
-private const val MAX_ENTRY_BYTES = 16L * 1024 * 1024
-private const val MAX_ARCHIVE_BYTES = 64L * 1024 * 1024
+private const val MAX_ENTRY_BYTES = 8L * 1024 * 1024
+private const val MAX_ARCHIVE_BYTES = 32L * 1024 * 1024
 
 private val themeJson = Json {
     ignoreUnknownKeys = true
@@ -151,7 +152,10 @@ internal fun decodeImportedTheme(text: String): ImportedTheme? =
  */
 internal fun readImportedTheme(context: Context, uri: Uri, existingIds: Set<String>): CustomTheme? {
     val bytes =
-        context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        context.contentResolver
+            .openInputStream(uri)
+            ?.use { it.readBounded(MAX_ARCHIVE_BYTES) }
+            ?: return null
     return if (bytes.startsWithZipSignature()) {
         readThemeZip(context, bytes, existingIds)
     } else {
@@ -425,7 +429,7 @@ private fun unzip(bytes: ByteArray): Map<String, ByteArray>? =
     }.getOrNull()
 
 /** Reads at most [maxBytes]; returning null aborts an oversized archive. */
-private fun ZipInputStream.readBounded(maxBytes: Long): ByteArray? {
+private fun InputStream.readBounded(maxBytes: Long): ByteArray? {
     if (maxBytes <= 0L) return null
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(8192)
