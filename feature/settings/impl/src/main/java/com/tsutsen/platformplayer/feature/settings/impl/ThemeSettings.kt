@@ -179,10 +179,7 @@ fun ThemesSection(
                         arrayOf(
                             "application/zip",
                             "application/x-zip-compressed",
-                            // Legacy single-file JSON exports.
-                            "application/json",
                             "application/octet-stream",
-                            "text/plain",
                         ),
                     )
                 },

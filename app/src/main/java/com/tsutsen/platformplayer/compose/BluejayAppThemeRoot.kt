@@ -10,8 +10,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.tsutsen.platformplayer.core.data.repository.SettingsRepository
 import com.tsutsen.platformplayer.core.datastore.model.AppPreferences
+import com.tsutsen.platformplayer.core.datastore.model.FontChoice
+import com.tsutsen.platformplayer.core.datastore.model.ResolvedThemeFonts
 import com.tsutsen.platformplayer.core.datastore.model.ThemeMode
 import com.tsutsen.platformplayer.core.datastore.model.ThemeThumbnails
+import com.tsutsen.platformplayer.core.datastore.model.resolve
+import com.tsutsen.platformplayer.core.datastore.model.resolveFonts
 import com.tsutsen.platformplayer.core.designsystem.theme.BluejayTheme
 import com.tsutsen.platformplayer.core.designsystem.theme.ThemeEngine
 import com.tsutsen.platformplayer.core.ui.LocalThumbnailContrast
@@ -82,11 +86,27 @@ fun BluejayAppThemeRoot(
     // Typography, shape and dynamic color are per-theme too; the editor
     // previews its draft values over the active theme while the sheet is
     // open. Font size stays a single app-wide preference.
-    val themeFontFamily = activeTheme?.fontFamily ?: appearance.fontFamily
+    val appDefaultFont = appearance.fontFamily
+    val themeFonts =
+        remember(activeTheme, appDefaultFont) {
+            activeTheme?.resolveFonts(appDefaultFont)
+                ?: ResolvedThemeFonts(
+                    heading = FontChoice(appDefaultFont),
+                    body = FontChoice(appDefaultFont),
+                    small = FontChoice(appDefaultFont),
+                )
+        }
+    val draftFonts = DraftThemePreview.fonts
+    val effectiveFonts =
+        remember(previewActive, draftFonts, themeFonts, appDefaultFont) {
+            if (previewActive && draftFonts != null) {
+                draftFonts.resolve(appDefaultFont)
+            } else {
+                themeFonts
+            }
+        }
     val themeRounding = activeTheme?.uiRounding ?: appearance.uiRounding
     val themeDynamicColor = activeTheme?.dynamicColor ?: appearance.dynamicColor
-    val effectiveFontFamily =
-        if (previewActive) DraftThemePreview.fontFamily ?: themeFontFamily else themeFontFamily
     val effectiveRounding =
         if (previewActive) DraftThemePreview.uiRounding ?: themeRounding else themeRounding
     val effectiveDynamicColor =
@@ -95,21 +115,26 @@ fun BluejayAppThemeRoot(
         } else {
             themeDynamicColor
         }
-    // A theme may carry a user-picked font file; load it from app storage and
-    // fall back to the bundled family when it is missing/unreadable.
+    // Theme fonts may reference user-picked files in app storage. Load each
+    // distinct file once; a missing/unreadable file falls back to its family.
     val context = LocalContext.current
-    val themeCustomFont = activeTheme?.customFont
-    val effectiveCustomFont =
-        if (previewActive) DraftThemePreview.customFont ?: themeCustomFont else themeCustomFont
-    val customFontFamily =
-        remember(effectiveCustomFont) {
-            effectiveCustomFont?.let {
-                loadCustomFontFamily(File(context.filesDir, "theme_fonts/$it").absolutePath)
+    val customFontNames =
+        remember(effectiveFonts) {
+            listOfNotNull(
+                effectiveFonts.heading.customFont,
+                effectiveFonts.body.customFont,
+                effectiveFonts.small.customFont,
+            ).distinct()
+        }
+    val customFontFamilies =
+        remember(context, customFontNames) {
+            customFontNames.associateWith { name ->
+                loadCustomFontFamily(File(context.filesDir, "theme_fonts/$name").absolutePath)
             }
         }
     val appTypography =
-        remember(effectiveFontFamily, appearance.fontSizeScale, customFontFamily) {
-            buildAppTypography(effectiveFontFamily, appearance.fontSizeScale, customFontFamily)
+        remember(effectiveFonts, appearance.fontSizeScale, customFontFamilies) {
+            buildAppTypography(effectiveFonts, appearance.fontSizeScale, customFontFamilies)
         }
     val surfaceSkins = rememberSurfaceSkins(appearance)
     // Thumbnail customization is per-theme now. The default theme (and old

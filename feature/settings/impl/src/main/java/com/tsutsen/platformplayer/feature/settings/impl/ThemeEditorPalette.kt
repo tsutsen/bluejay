@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RoundedCorner
@@ -75,9 +74,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tsutsen.platformplayer.core.datastore.model.CustomTheme
+import com.tsutsen.platformplayer.core.datastore.model.FontChoice
 import com.tsutsen.platformplayer.core.datastore.model.FontFamily
 import com.tsutsen.platformplayer.core.datastore.model.PaletteStyle
 import com.tsutsen.platformplayer.core.datastore.model.SurfaceStyle
+import com.tsutsen.platformplayer.core.datastore.model.ThemeFonts
 import com.tsutsen.platformplayer.core.datastore.model.ThemeThumbnails
 import com.tsutsen.platformplayer.core.designsystem.component.ColorPicker
 import com.tsutsen.platformplayer.core.designsystem.component.GroupPosition
@@ -150,28 +151,56 @@ internal fun ThemeEditor(
     var thumbnails by remember(initial) {
         mutableStateOf(initial?.thumbnails ?: defaultThumbnails)
     }
-    // Font and shape are per-theme too. New/old themes start from the app's
-    // current values, so the editor opens on the look already on screen.
-    var fontFamily by remember(initial) {
-        mutableStateOf(initial?.fontFamily ?: defaultFontFamily)
+    // Font classes are per-theme and inherit from body: unset heading/small
+    // follow the resolved body choice. Body null = the app-wide font.
+    var bodyFont by remember(initial) {
+        mutableStateOf(initial?.fonts?.body)
     }
+    var headingFont by remember(initial) { mutableStateOf(initial?.fonts?.heading) }
+    var smallFont by remember(initial) { mutableStateOf(initial?.fonts?.small) }
     var uiRounding by remember(initial) {
         mutableStateOf(initial?.uiRounding ?: defaultRounding)
     }
     var dynamicColor by remember(initial) {
         mutableStateOf(initial?.dynamicColor ?: defaultDynamicColor)
     }
-    var customFont by remember(initial) { mutableStateOf(initial?.customFont) }
-    var showFontChoice by remember { mutableStateOf(false) }
+    var fontClassDialog by remember { mutableStateOf<FontClass?>(null) }
+    var pendingFontClass by remember { mutableStateOf<FontClass?>(null) }
     val context = LocalContext.current
+    // Files picked during this session are deleted on dismiss (never
+    // referenced by a saved theme) and on save unless the saved theme keeps
+    // them. Initial files are only removed when the saved theme drops them.
+    val sessionFonts = remember { mutableSetOf<String>() }
+    val committed = remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!committed.value) {
+                sessionFonts.forEach { ThemeFontStorage.delete(context, it) }
+            }
+        }
+    }
     // Fonts are copied into app storage immediately; the theme only stores
     // the file name, and saved themes embed the bytes on export.
     val fontPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                val saved = ThemeFontStorage.import(context, themeId, customFont, uri)
-                if (saved != null) {
-                    customFont = saved
+            val target = pendingFontClass
+            pendingFontClass = null
+            if (uri != null && target != null) {
+                val savedName = ThemeFontStorage.import(context, themeId, uri)
+                if (savedName != null) {
+                    sessionFonts += savedName
+                    val base =
+                        when (target) {
+                            FontClass.BODY -> bodyFont
+                            FontClass.HEADING -> headingFont
+                            FontClass.SMALL -> smallFont
+                        } ?: FontChoice()
+                    val updated = base.copy(customFont = savedName)
+                    when (target) {
+                        FontClass.BODY -> bodyFont = updated
+                        FontClass.HEADING -> headingFont = updated
+                        FontClass.SMALL -> smallFont = updated
+                    }
                 } else {
                     Toast.makeText(context, "Could not load that font file", Toast.LENGTH_SHORT).show()
                 }
@@ -212,14 +241,13 @@ internal fun ThemeEditor(
     DisposableEffect(Unit) {
         onDispose { DraftThemePreview.clear() }
     }
-    LaunchedEffect(draftSchemes, fontFamily, uiRounding, dynamicColor, customFont) {
+    LaunchedEffect(draftSchemes, bodyFont, headingFont, smallFont, uiRounding, dynamicColor) {
         DraftThemePreview.update(
             draftSchemes.light,
             draftSchemes.dark,
-            fontFamily,
+            ThemeFonts(body = bodyFont, heading = headingFont, small = smallFont),
             uiRounding,
             dynamicColor,
-            customFont,
         )
     }
     LaunchedEffect(Unit) {
@@ -406,23 +434,40 @@ internal fun ThemeEditor(
         )
 
         Text(
-            text = "Font",
+            text = "Fonts",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Medium,
         )
+        val resolvedBodyChoice = bodyFont ?: FontChoice(defaultFontFamily)
+        val bodyChoiceLabel =
+            bodyFont?.let { fontChoiceLabel(it) }
+                ?: "App default (${fontFamilyLabel(defaultFontFamily)})"
+        val headingChoiceLabel =
+            headingFont?.let { fontChoiceLabel(it) }
+                ?: "Same as body (${fontChoiceLabel(resolvedBodyChoice)})"
+        val smallChoiceLabel =
+            smallFont?.let { fontChoiceLabel(it) }
+                ?: "Same as body (${fontChoiceLabel(resolvedBodyChoice)})"
         Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
             SettingsOptionCard(
                 icon = Icons.Filled.TextFields,
-                title = stringResource(R.string.settings_font),
-                subtitle = fontFamilyLabel(fontFamily),
-                onClick = { showFontChoice = true },
+                title = "Body text",
+                subtitle = bodyChoiceLabel,
+                onClick = { fontClassDialog = FontClass.BODY },
                 groupPosition = GroupPosition.First,
             )
             SettingsOptionCard(
-                icon = Icons.Filled.FontDownload,
-                title = "Custom font file",
-                subtitle = customFont?.let { customFontLabel(it) } ?: "None — pick a .ttf/.otf",
-                onClick = { fontPicker.launch(arrayOf("*/*")) },
+                icon = Icons.Filled.FormatSize,
+                title = "Headings",
+                subtitle = headingChoiceLabel,
+                onClick = { fontClassDialog = FontClass.HEADING },
+                groupPosition = GroupPosition.Middle,
+            )
+            SettingsOptionCard(
+                icon = Icons.Filled.FormatSize,
+                title = "Small text",
+                subtitle = smallChoiceLabel,
+                onClick = { fontClassDialog = FontClass.SMALL },
                 groupPosition = GroupPosition.Last,
             )
         }
@@ -444,11 +489,21 @@ internal fun ThemeEditor(
 
         Button(
             onClick = {
-                // The old file is no longer referenced once a bundled family
-                // replaces the custom one; drop it from app storage.
-                if (customFont == null) {
-                    initial?.customFont?.let { ThemeFontStorage.delete(context, it) }
+                val savedNames =
+                    setOfNotNull(
+                        bodyFont?.customFont,
+                        headingFont?.customFont,
+                        smallFont?.customFont,
+                    )
+                // Drop initial files the saved theme no longer references,
+                // plus files picked during this session that were replaced.
+                (themeFontNames(initial) - savedNames).forEach {
+                    ThemeFontStorage.delete(context, it)
                 }
+                (sessionFonts - savedNames).forEach {
+                    ThemeFontStorage.delete(context, it)
+                }
+                committed.value = true
                 onSave(
                     CustomTheme(
                         id = themeId,
@@ -461,10 +516,9 @@ internal fun ThemeEditor(
                         contrast = contrast,
                         surfaceStyles = surfaceStyles,
                         thumbnails = thumbnails,
-                        fontFamily = fontFamily,
+                        fonts = ThemeFonts(body = bodyFont, heading = headingFont, small = smallFont),
                         uiRounding = uiRounding,
                         dynamicColor = dynamicColor,
-                        customFont = customFont,
                     ),
                 )
             },
@@ -474,25 +528,79 @@ internal fun ThemeEditor(
         }
     }
 
-    if (showFontChoice) {
+    fontClassDialog?.let { target ->
+        val resolvedBody = bodyFont ?: FontChoice(defaultFontFamily)
+        val systemLabel = stringResource(R.string.settings_system)
+        val interLabel = stringResource(R.string.settings_inter)
+        val robotoLabel = stringResource(R.string.settings_roboto)
+        val openSansLabel = stringResource(R.string.settings_open_sans)
+        val options =
+            buildList {
+                add(
+                    when (target) {
+                        FontClass.BODY ->
+                            "App default (${fontFamilyLabel(defaultFontFamily)})" to FONT_INHERIT_APP
+                        else ->
+                            "Same as body (${fontChoiceLabel(resolvedBody)})" to FONT_INHERIT_BODY
+                    },
+                )
+                add(systemLabel to FontFamily.DEFAULT.name)
+                add(interLabel to FontFamily.INTER.name)
+                add(robotoLabel to FontFamily.ROBOTO.name)
+                add(openSansLabel to FontFamily.OPEN_SANS.name)
+                add("Custom file…" to FONT_CUSTOM)
+            }
+        val current =
+            when (target) {
+                FontClass.BODY -> bodyFont
+                FontClass.HEADING -> headingFont
+                FontClass.SMALL -> smallFont
+            }
+        val selected =
+            when {
+                current?.customFont != null -> FONT_CUSTOM
+                current == null ->
+                    if (target == FontClass.BODY) FONT_INHERIT_APP else FONT_INHERIT_BODY
+                else -> current.family.name
+            }
         ChoiceDialog(
-            title = stringResource(R.string.settings_font),
-            options =
-                listOf(
-                    stringResource(R.string.settings_system) to FontFamily.DEFAULT.name,
-                    stringResource(R.string.settings_inter) to FontFamily.INTER.name,
-                    stringResource(R.string.settings_roboto) to FontFamily.ROBOTO.name,
-                    stringResource(R.string.settings_open_sans) to FontFamily.OPEN_SANS.name,
-                ),
-            selected = fontFamily.name,
+            title =
+                when (target) {
+                    FontClass.BODY -> "Body text font"
+                    FontClass.HEADING -> "Heading font"
+                    FontClass.SMALL -> "Small text font"
+                },
+            options = options,
+            selected = selected,
             onSelected = { value ->
-                fontFamily = FontFamily.valueOf(value)
-                // Choosing a bundled family turns off the picked file; the
-                // old file is removed when the theme is saved.
-                customFont = null
-                showFontChoice = false
+                when (value) {
+                    FONT_INHERIT_APP -> bodyFont = null
+                    FONT_INHERIT_BODY ->
+                        when (target) {
+                            FontClass.BODY -> bodyFont = null
+                            FontClass.HEADING -> headingFont = null
+                            FontClass.SMALL -> smallFont = null
+                        }
+                    FONT_CUSTOM -> {
+                        pendingFontClass = target
+                        fontPicker.launch(arrayOf("*/*"))
+                    }
+                    else -> {
+                        val updated =
+                            (current ?: FontChoice()).copy(
+                                family = FontFamily.valueOf(value),
+                                customFont = null,
+                            )
+                        when (target) {
+                            FontClass.BODY -> bodyFont = updated
+                            FontClass.HEADING -> headingFont = updated
+                            FontClass.SMALL -> smallFont = updated
+                        }
+                    }
+                }
+                fontClassDialog = null
             },
-            onDismiss = { showFontChoice = false },
+            onDismiss = { fontClassDialog = null },
         )
     }
 
@@ -544,6 +652,24 @@ private fun customFontLabel(name: String): String =
         .substringAfter('_')
         .substringBeforeLast('_')
         .ifBlank { name }
+
+/** The three theme typography classes. */
+private enum class FontClass { BODY, HEADING, SMALL }
+
+private const val FONT_INHERIT_APP = "__app_default__"
+private const val FONT_INHERIT_BODY = "__inherit_body__"
+private const val FONT_CUSTOM = "__custom__"
+
+private fun fontChoiceLabel(choice: FontChoice): String =
+    choice.customFont?.let { customFontLabel(it) } ?: fontFamilyLabel(choice.family)
+
+/** Every font file a theme references. */
+private fun themeFontNames(theme: CustomTheme?): Set<String> =
+    buildSet {
+        theme?.fonts?.body?.customFont?.let { add(it) }
+        theme?.fonts?.heading?.customFont?.let { add(it) }
+        theme?.fonts?.small?.customFont?.let { add(it) }
+    }
 
 /**
  * One key color as a tappable swatch: circle + label under it. The plus icon

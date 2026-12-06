@@ -38,21 +38,14 @@ data class CustomTheme(
      */
     val thumbnails: ThemeThumbnails? = null,
     /**
-     * Per-theme typography, shape and dynamic-color flag (the theme editor's
-     * Font/Shape/dynamic color controls). Null on themes saved before these
-     * were per-theme — those inherit the default theme's values.
+     * Per-theme typography classes. Body is the base; heading and small
+     * inherit it unless overridden.
      */
-    val fontFamily: FontFamily? = null,
+    val fonts: ThemeFonts = ThemeFonts(),
     /** 0..200 UI rounding (100 = shipped radii), same scale as Appearance. */
     val uiRounding: Int? = null,
     /** Material You wallpaper colors; null = inherit the app default. */
     val dynamicColor: Boolean? = null,
-    /**
-     * User-picked font file (name under the app's `theme_fonts/` dir). When
-     * set it overrides [fontFamily]; exports embed the font bytes so the
-     * theme stays portable.
-     */
-    val customFont: String? = null,
 )
 
 /**

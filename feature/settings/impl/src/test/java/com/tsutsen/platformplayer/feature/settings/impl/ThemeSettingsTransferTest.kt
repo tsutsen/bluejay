@@ -1,23 +1,26 @@
 package com.tsutsen.platformplayer.feature.settings.impl
 
+import com.tsutsen.platformplayer.core.datastore.model.FontChoice
+import com.tsutsen.platformplayer.core.datastore.model.FontFamily
+import com.tsutsen.platformplayer.core.datastore.model.ThemeFonts
+import com.tsutsen.platformplayer.core.datastore.model.resolve
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Format rules for theme archives. These guard the forward-compatibility
- * contract: newer formats are rejected instead of being silently imported,
- * and unknown manifest fields/assets are tolerated within a known version.
+ * Format rules for theme archives, plus the font-class inheritance contract.
+ * Newer formats are rejected instead of being silently degraded, and
+ * heading/small inherit the body font unless explicitly overridden.
  */
 class ThemeSettingsTransferTest {
     @Test
-    fun `version 3 manifest resolves logical asset ids`() {
+    fun `manifest resolves logical asset ids`() {
         val parsed =
             parseThemeArchive(
                 zip(
@@ -25,12 +28,12 @@ class ThemeSettingsTransferTest {
                         """
                         {
                           "type": "bluejay-theme",
-                          "version": 3,
+                          "version": 1,
                           "generator": "future-app",
                           "assets": [
-                            {"id": "surface:videoCard:texture", "path": "textures/videoCard/texture.png"},
-                            {"id": "surface:dock:overlay", "path": "textures/dock/overlay.png"},
-                            {"id": "font", "path": "fonts/Inter.ttf"}
+                            {"id": "font:body", "path": "fonts/body.ttf"},
+                            {"id": "font:heading", "path": "fonts/heading.ttf"},
+                            {"id": "surface:videoCard:texture", "path": "textures/videoCard/texture.png"}
                           ]
                         }
                         """.trimIndent(),
@@ -40,24 +43,32 @@ class ThemeSettingsTransferTest {
                           "id": "theme-1",
                           "name": "Archive",
                           "primary": -16777216,
+                          "fonts": {
+                            "body": {"family": "INTER", "customFont": "/data/user/0/app/body.ttf"},
+                            "heading": {"family": "ROBOTO", "customFont": "/data/user/0/app/head.ttf"},
+                            "small": null
+                          },
                           "surfaceStyles": {
                             "videoCard": {"colorArgb": 123, "texturePath": "/data/user/0/app/x.jpg"}
                           }
                         }
                         """.trimIndent(),
+                    "fonts/body.ttf" to "body-bytes",
+                    "fonts/heading.ttf" to "heading-bytes",
                     "textures/videoCard/texture.png" to "png-bytes",
-                    "textures/dock/overlay.png" to "overlay-bytes",
-                    "fonts/Inter.ttf" to "font-bytes",
                 ),
-            ) ?: error("valid v3 archive rejected")
+            ) ?: error("valid archive rejected")
 
         assertEquals(
-            listOf("surface:videoCard:texture", "surface:dock:overlay", "font"),
+            listOf("font:body", "font:heading", "surface:videoCard:texture"),
             parsed.assets.map { it.id },
         )
-        assertFalse(parsed.legacyAssets)
-        assertEquals("png-bytes", parsed.entries["textures/videoCard/texture.png"]?.decodeToString())
+        assertEquals("body-bytes", parsed.entries["fonts/body.ttf"]?.decodeToString())
         // Host paths from theme.json must never survive parsing.
+        assertEquals(FontFamily.INTER, parsed.theme.fonts.body?.family)
+        assertNull(parsed.theme.fonts.body?.customFont)
+        assertEquals(FontFamily.ROBOTO, parsed.theme.fonts.heading?.family)
+        assertNull(parsed.theme.fonts.heading?.customFont)
         assertEquals(123L, parsed.theme.surfaceStyles.getValue("videoCard").colorArgb)
         assertNull(parsed.theme.surfaceStyles.getValue("videoCard").texturePath)
     }
@@ -67,7 +78,7 @@ class ThemeSettingsTransferTest {
         val parsed =
             parseThemeArchive(
                 zip(
-                    "manifest.json" to """{"type":"bluejay-theme","version":4,"assets":[]}""",
+                    "manifest.json" to """{"type":"bluejay-theme","version":2,"assets":[]}""",
                     "theme.json" to """{"id":"t","name":"Future","primary":1}""",
                 ),
             )
@@ -79,7 +90,7 @@ class ThemeSettingsTransferTest {
         val parsed =
             parseThemeArchive(
                 zip(
-                    "manifest.json" to """{"type":"other-theme","version":3}""",
+                    "manifest.json" to """{"type":"other-theme","version":1}""",
                     "theme.json" to """{"id":"t","name":"Nope","primary":1}""",
                 ),
             )
@@ -87,38 +98,11 @@ class ThemeSettingsTransferTest {
     }
 
     @Test
-    fun `pre-3 archive keeps the flat font and texture layout`() {
-        val parsed =
-            parseThemeArchive(
-                zip(
-                    "manifest.json" to """{"type":"bluejay-theme","version":2}""",
-                    "theme.json" to
-                        """
-                        {
-                          "id": "old",
-                          "name": "Old ZIP",
-                          "primary": 1,
-                          "surfaceStyles": {"videoCard": {"colorArgb": 7, "texturePath": "/tmp/x.jpg"}}
-                        }
-                        """.trimIndent(),
-                    "fonts/Font.ttf" to "ttf",
-                    "textures/videoCard.jpg" to "jpg",
-                ),
-            ) ?: error("valid v2 archive rejected")
-
-        assertTrue(parsed.legacyAssets)
-        assertTrue(parsed.assets.isEmpty())
-        assertNotNull(parsed.entries["fonts/Font.ttf"])
-        assertNotNull(parsed.entries["textures/videoCard.jpg"])
-        assertNull(parsed.theme.surfaceStyles.getValue("videoCard").texturePath)
-    }
-
-    @Test
     fun `path traversal entries are dropped from the archive`() {
         val parsed =
             parseThemeArchive(
                 zip(
-                    "manifest.json" to """{"type":"bluejay-theme","version":3}""",
+                    "manifest.json" to """{"type":"bluejay-theme","version":1}""",
                     "theme.json" to """{"id":"t","name":"Traversal","primary":1}""",
                     "../evil.png" to "evil",
                     "/absolute.png" to "evil",
@@ -132,45 +116,46 @@ class ThemeSettingsTransferTest {
     }
 
     @Test
-    fun `legacy JSON envelope still decodes`() {
-        val decoded =
-            decodeImportedTheme(
-                """
-                {
-                  "type": "bluejay-theme",
-                  "version": 2,
-                  "theme": {"id": "legacy", "name": "Legacy", "primary": 255},
-                  "fontData": "AA=="
-                }
-                """.trimIndent(),
-            ) ?: error("legacy envelope rejected")
+    fun `body custom font propagates to headings and small`() {
+        val body = FontChoice(FontFamily.INTER, "body.ttf")
+        val resolved = ThemeFonts(body = body).resolve(FontFamily.DEFAULT)
 
-        assertEquals("Legacy", decoded.theme.name)
-        assertEquals("AA==", decoded.fontData)
+        assertEquals(body, resolved.body)
+        assertEquals(body, resolved.heading)
+        assertEquals(body, resolved.small)
     }
 
     @Test
-    fun `future JSON envelope is rejected`() {
-        val decoded =
-            decodeImportedTheme(
-                """
-                {
-                  "type": "bluejay-theme",
-                  "version": 99,
-                  "theme": {"id": "future", "name": "Future", "primary": 255}
-                }
-                """.trimIndent(),
-            )
-        assertNull(decoded)
+    fun `explicit heading override leaves small inheriting body`() {
+        val body = FontChoice(FontFamily.INTER)
+        val heading = FontChoice(FontFamily.ROBOTO)
+        val resolved = ThemeFonts(body = body, heading = heading).resolve(FontFamily.DEFAULT)
+
+        assertEquals(body, resolved.body)
+        assertEquals(heading, resolved.heading)
+        assertEquals(body, resolved.small)
     }
 
     @Test
-    fun `bare theme object still decodes`() {
-        val decoded =
-            decodeImportedTheme("""{"id":"bare","name":"Bare","primary":42}""")
-                ?: error("bare theme rejected")
-        assertEquals("Bare", decoded.theme.name)
-        assertNull(decoded.fontData)
+    fun `small override is independent of body`() {
+        val body = FontChoice(FontFamily.INTER)
+        val small = FontChoice(FontFamily.DEFAULT, "small.otf")
+        val resolved = ThemeFonts(body = body, small = small).resolve(FontFamily.DEFAULT)
+
+        assertEquals(body, resolved.body)
+        assertEquals(body, resolved.heading)
+        assertEquals(small, resolved.small)
+    }
+
+    @Test
+    fun `body null inherits the app default`() {
+        val resolved = ThemeFonts().resolve(FontFamily.OPEN_SANS)
+        val expected = FontChoice(FontFamily.OPEN_SANS)
+
+        assertEquals(expected, resolved.body)
+        assertEquals(expected, resolved.heading)
+        assertEquals(expected, resolved.small)
+        assertTrue(resolved.body.customFont == null)
     }
 
     private fun zip(vararg entries: Pair<String, String>): ByteArray {

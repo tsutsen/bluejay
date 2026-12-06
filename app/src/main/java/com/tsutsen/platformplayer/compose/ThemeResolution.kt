@@ -20,6 +20,8 @@ import java.io.File
 import com.tsutsen.platformplayer.R
 import com.tsutsen.platformplayer.core.datastore.model.AppearancePreferences
 import com.tsutsen.platformplayer.core.datastore.model.CustomTheme
+import com.tsutsen.platformplayer.core.datastore.model.FontChoice
+import com.tsutsen.platformplayer.core.datastore.model.ResolvedThemeFonts
 import com.tsutsen.platformplayer.core.datastore.model.FontFamily as FontFamilyPref
 import com.tsutsen.platformplayer.core.designsystem.theme.BluejayTypography
 import com.tsutsen.platformplayer.core.designsystem.theme.SurfaceSkin
@@ -54,50 +56,63 @@ fun loadCustomFontFamily(path: String?): FontFamily? =
     }
 
 /**
- * The app typography for the user's font choice + size scale. Returns the
- * stock [BluejayTypography] untouched at the defaults; otherwise every style
- * gets the chosen family and a scaled size/lineHeight.
+ * The app typography for the resolved class fonts + size scale.
+ *
+ * Heading covers `display*`, `headline*` and `title*`; body covers
+ * `bodyLarge`/`bodyMedium`; small covers `bodySmall` and `label*`. A custom
+ * font file in [ResolvedThemeFonts] wins over the bundled family; a missing
+ * file falls back to that family. Returns the stock [BluejayTypography]
+ * untouched when everything resolves to the system font at 100% scale.
  */
 fun buildAppTypography(
-    fontFamily: FontFamilyPref,
+    fonts: ResolvedThemeFonts,
     fontSizeScale: Float,
-    /** User-picked font file; null = use the bundled [fontFamily]. */
-    customFamily: FontFamily? = null,
+    /** Loaded custom font families, keyed by theme_fonts/ file name. */
+    customFamilies: Map<String, FontFamily?> = emptyMap(),
 ): Typography {
-    val fam =
-        customFamily ?: when (fontFamily) {
-            // Roboto IS the system default; Open Sans is not bundled — the
-            // system sans-serif is the closest available.
-            FontFamilyPref.DEFAULT, FontFamilyPref.ROBOTO, FontFamilyPref.OPEN_SANS -> FontFamily.Default
-            FontFamilyPref.INTER -> AppInterFontFamily
-        }
+    val heading = fonts.heading.toFontFamily(customFamilies)
+    val body = fonts.body.toFontFamily(customFamilies)
+    val small = fonts.small.toFontFamily(customFamilies)
     val scale = fontSizeScale.coerceIn(0.7f, 1.6f)
-    if (fam == FontFamily.Default && scale == 1f) return BluejayTypography
+    if (heading == FontFamily.Default && body == FontFamily.Default && small == FontFamily.Default && scale == 1f) {
+        return BluejayTypography
+    }
 
-    fun TextStyle.scaled(): TextStyle =
+    fun TextStyle.scaled(family: FontFamily): TextStyle =
         copy(
-            fontFamily = fam,
+            fontFamily = family,
             fontSize = (fontSize.value * scale).sp,
             lineHeight = (lineHeight.value * scale).sp,
         )
 
     return Typography(
-        displayLarge = BluejayTypography.displayLarge.scaled(),
-        displayMedium = BluejayTypography.displayMedium.scaled(),
-        displaySmall = BluejayTypography.displaySmall.scaled(),
-        headlineLarge = BluejayTypography.headlineLarge.scaled(),
-        headlineMedium = BluejayTypography.headlineMedium.scaled(),
-        headlineSmall = BluejayTypography.headlineSmall.scaled(),
-        titleLarge = BluejayTypography.titleLarge.scaled(),
-        titleMedium = BluejayTypography.titleMedium.scaled(),
-        titleSmall = BluejayTypography.titleSmall.scaled(),
-        bodyLarge = BluejayTypography.bodyLarge.scaled(),
-        bodyMedium = BluejayTypography.bodyMedium.scaled(),
-        bodySmall = BluejayTypography.bodySmall.scaled(),
-        labelLarge = BluejayTypography.labelLarge.scaled(),
-        labelMedium = BluejayTypography.labelMedium.scaled(),
-        labelSmall = BluejayTypography.labelSmall.scaled(),
+        displayLarge = BluejayTypography.displayLarge.scaled(heading),
+        displayMedium = BluejayTypography.displayMedium.scaled(heading),
+        displaySmall = BluejayTypography.displaySmall.scaled(heading),
+        headlineLarge = BluejayTypography.headlineLarge.scaled(heading),
+        headlineMedium = BluejayTypography.headlineMedium.scaled(heading),
+        headlineSmall = BluejayTypography.headlineSmall.scaled(heading),
+        titleLarge = BluejayTypography.titleLarge.scaled(heading),
+        titleMedium = BluejayTypography.titleMedium.scaled(heading),
+        titleSmall = BluejayTypography.titleSmall.scaled(heading),
+        bodyLarge = BluejayTypography.bodyLarge.scaled(body),
+        bodyMedium = BluejayTypography.bodyMedium.scaled(body),
+        bodySmall = BluejayTypography.bodySmall.scaled(small),
+        labelLarge = BluejayTypography.labelLarge.scaled(small),
+        labelMedium = BluejayTypography.labelMedium.scaled(small),
+        labelSmall = BluejayTypography.labelSmall.scaled(small),
     )
+}
+
+/** Resolves one class choice: a loaded custom file first, then the family. */
+private fun FontChoice.toFontFamily(customFamilies: Map<String, FontFamily?>): FontFamily {
+    customFont?.let { name -> customFamilies[name] }?.let { return it }
+    return when (family) {
+        // Roboto IS the system default; Open Sans is not bundled — the
+        // system sans-serif is the closest available.
+        FontFamilyPref.DEFAULT, FontFamilyPref.ROBOTO, FontFamilyPref.OPEN_SANS -> FontFamily.Default
+        FontFamilyPref.INTER -> AppInterFontFamily
+    }
 }
 
 /**

@@ -4,7 +4,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.tsutsen.platformplayer.core.datastore.model.FontFamily
+import com.tsutsen.platformplayer.core.datastore.model.ThemeFonts
 
 /**
  * Process-wide holder for the theme editor's live preview: while the editor
@@ -42,7 +42,7 @@ object DraftThemePreview {
         private set
 
     /** Draft typography/shape while the editor is open (never persisted). */
-    var fontFamily by mutableStateOf<FontFamily?>(null)
+    var fonts by mutableStateOf<ThemeFonts?>(null)
         private set
 
     var uiRounding by mutableStateOf<Int?>(null)
@@ -51,25 +51,19 @@ object DraftThemePreview {
     var dynamicColor by mutableStateOf<Boolean?>(null)
         private set
 
-    /** Draft custom font file name (under theme_fonts/) while editing. */
-    var customFont by mutableStateOf<String?>(null)
-        private set
-
     /** Editor activates + pushes a snapshot; called on every draft change. */
     fun update(
         light: ColorScheme?,
         dark: ColorScheme?,
-        fontFamily: FontFamily? = null,
+        fonts: ThemeFonts? = null,
         uiRounding: Int? = null,
         dynamicColor: Boolean? = null,
-        customFont: String? = null,
     ) {
         this.light = light
         this.dark = dark
-        this.fontFamily = fontFamily
+        this.fonts = fonts
         this.uiRounding = uiRounding
         this.dynamicColor = dynamicColor
-        this.customFont = customFont
         active = true
     }
 
@@ -84,9 +78,8 @@ object DraftThemePreview {
         light = null
         dark = null
         previewDark = null
-        fontFamily = null
+        fonts = null
         uiRounding = null
         dynamicColor = null
-        customFont = null
     }
 }

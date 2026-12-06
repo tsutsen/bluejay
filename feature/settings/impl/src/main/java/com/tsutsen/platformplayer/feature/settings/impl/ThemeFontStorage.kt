@@ -29,11 +29,13 @@ internal object ThemeFontStorage {
     }
 
     /**
-     * Copies [uri] into the theme font dir under [themeId]; replaces and
-     * deletes [oldName] when it differs. Returns the stored file name, or
-     * null when the file cannot be read or is not a usable font.
+     * Copies [uri] into the theme font dir under [themeId] and returns the
+     * stored file name, or null when the file cannot be read or is not a
+     * usable font. Old files are not deleted here: the editor removes every
+     * file the saved theme no longer references (including files picked and
+     * then replaced mid-session).
      */
-    fun import(context: Context, themeId: String, oldName: String?, uri: Uri): String? =
+    fun import(context: Context, themeId: String, uri: Uri): String? =
         runCatching {
             val display = displayName(context, uri)
             val ext =
@@ -60,7 +62,6 @@ internal object ThemeFontStorage {
             }
             // Fail fast on non-font data instead of rendering a broken family.
             Typeface.createFromFile(target)
-            if (oldName != null && oldName != fileName) File(dir(context), oldName).delete()
             return fileName
         }.getOrNull()
 
