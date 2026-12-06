@@ -22,7 +22,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-/**
+/*
  * Theme export/import (Settings > Appearance > Custom themes).
  *
  * A theme travels as a ZIP archive so binary assets go with it:

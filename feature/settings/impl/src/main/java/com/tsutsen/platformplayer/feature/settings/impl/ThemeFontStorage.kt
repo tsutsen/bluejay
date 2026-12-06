@@ -11,8 +11,9 @@ import java.io.File
  *
  * Fonts are copied out of the picked document (content URIs are not durable)
  * into `filesDir/theme_fonts/`. A [com.tsutsen.platformplayer.core.datastore.model.CustomTheme]
- * stores only the file name, so the settings JSON stays small; theme export
- * embeds the bytes and import writes them back under the new theme id.
+ * stores only the file names (one per font class), so the settings JSON stays
+ * small; theme export embeds the bytes and import writes them back under the
+ * new theme id.
  */
 internal object ThemeFontStorage {
     private const val DIR = "theme_fonts"
