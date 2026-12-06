@@ -194,6 +194,38 @@ private fun readThemeZip(
     bytes: ByteArray,
     existingIds: Set<String>,
 ): CustomTheme? {
+    val parsed = parseThemeArchive(bytes) ?: return null
+    val id = freshThemeId(parsed.theme.id, existingIds)
+    val theme = parsed.theme.copy(id = id)
+    return if (parsed.legacyAssets) {
+        applyLegacyAssets(context, theme, id, parsed.entries)
+    } else {
+        applyManifestAssets(context, theme, id, parsed.assets, parsed.entries)
+    }
+}
+
+/**
+ * A validated theme archive, before its binaries are written to app storage.
+ * Split out from [readThemeZip] so the format rules (version gate, path
+ * safety, path neutralization) can be unit-tested without an Android Context.
+ */
+internal data class ParsedThemeArchive(
+    val theme: CustomTheme,
+    /** Manifest asset refs; empty for pre-3 archives. */
+    val assets: List<ThemeAsset>,
+    /** Size- and path-checked zip entries. */
+    val entries: Map<String, ByteArray>,
+    /** True when the archive used the old flat `fonts/`/`textures/` layout. */
+    val legacyAssets: Boolean,
+)
+
+/**
+ * Parses and validates a ZIP theme. Returns null on a malformed archive, an
+ * unknown type, a newer format version, or a theme without a usable name.
+ * Device paths in `theme.json` are stripped: binary assets are only ever
+ * re-linked from validated entries.
+ */
+internal fun parseThemeArchive(bytes: ByteArray): ParsedThemeArchive? {
     val entries = unzip(bytes) ?: return null
     val manifestText = entries[ZIP_MANIFEST]?.decodeToString() ?: return null
     val manifest =
@@ -206,25 +238,19 @@ private fun readThemeZip(
             ?: return null
     if (decoded.name.isBlank()) return null
 
-    val id = freshThemeId(decoded.id, existingIds)
-    // theme.json should not carry device paths, but never trust it: assets
-    // are re-linked from archive entries below.
-    var theme =
+    val theme =
         decoded.copy(
-            id = id,
             customFont = null,
             surfaceStyles = decoded.surfaceStyles.mapValues { (_, style) ->
                 style.copy(texturePath = null)
             },
         )
-
-    theme =
-        if (manifest.assets.isEmpty()) {
-            applyLegacyAssets(context, theme, id, entries)
-        } else {
-            applyManifestAssets(context, theme, id, manifest.assets, entries)
-        }
-    return theme
+    return ParsedThemeArchive(
+        theme = theme,
+        assets = manifest.assets,
+        entries = entries,
+        legacyAssets = manifest.assets.isEmpty(),
+    )
 }
 
 /**
