@@ -18,6 +18,19 @@ import java.io.File
 internal object ThemeFontStorage {
     private const val DIR = "theme_fonts"
 
+    private val ID_PREFIX =
+        Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_")
+    private val TIMESTAMP_SUFFIX = Regex("_[0-9]{10,}$")
+
+    /** Human-readable stem from a stored file name (drops id + timestamp). */
+    fun humanName(fileName: String): String =
+        fileName
+            .substringAfterLast('/')
+            .substringBeforeLast('.')
+            .replaceFirst(ID_PREFIX, "")
+            .replace(TIMESTAMP_SUFFIX, "")
+            .ifBlank { fileName }
+
     fun dir(context: Context): File = File(context.filesDir, DIR).apply { mkdirs() }
 
     fun file(context: Context, name: String): File = File(dir(context), name)

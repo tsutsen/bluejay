@@ -646,12 +646,8 @@ internal fun ThemeEditor(
     }
 }
 
-/** `<themeId>_Electrolize-Regular_1699.ttf` -> "Electrolize-Regular". */
-private fun customFontLabel(name: String): String =
-    name.substringBeforeLast('.')
-        .substringAfter('_')
-        .substringBeforeLast('_')
-        .ifBlank { name }
+/** Human-readable name for a stored theme font file. */
+private fun customFontLabel(name: String): String = ThemeFontStorage.humanName(name)
 
 /** The three theme typography classes. */
 private enum class FontClass { BODY, HEADING, SMALL }

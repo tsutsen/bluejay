@@ -158,6 +158,23 @@ class ThemeSettingsTransferTest {
         assertTrue(resolved.body.customFont == null)
     }
 
+    @Test
+    fun `stored font names produce clean labels`() {
+        assertEquals(
+            "Roboto-Regular",
+            ThemeFontStorage.humanName(
+                "b19c8413-ae37-403a-a20e-6d4d7a13d5f0_Roboto-Regular_1796562067910.ttf",
+            ),
+        )
+        assertEquals(
+            "My_Font",
+            ThemeFontStorage.humanName(
+                "b19c8413-ae37-403a-a20e-6d4d7a13d5f0_My_Font_1796562067910.ttf",
+            ),
+        )
+        assertEquals("Inter", ThemeFontStorage.humanName("Inter.ttf"))
+    }
+
     private fun zip(vararg entries: Pair<String, String>): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->

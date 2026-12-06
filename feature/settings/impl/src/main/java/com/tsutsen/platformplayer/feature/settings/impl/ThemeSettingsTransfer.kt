@@ -244,18 +244,24 @@ private fun fontFileName(themeId: String, archivePath: String): String {
     val ext =
         base.substringAfterLast('.', "").lowercase().takeIf { it in FONT_EXTENSIONS } ?: "ttf"
     val stem =
-        base.substringBeforeLast('.', base)
+        ThemeFontStorage.humanName(base)
             .replace(Regex("[^A-Za-z0-9_-]+"), "-")
             .trim('-')
             .ifEmpty { "font" }
     return "${themeId}_$stem.$ext"
 }
 
-/** Build a safe zip entry name from the stored font file name. */
-private fun archiveFontFileName(name: String): String =
-    name.replace(Regex("[^A-Za-z0-9._-]+"), "-")
-        .trim('-')
-        .ifEmpty { "font.ttf" }
+/** Clean archive entry name for a stored font file. */
+private fun archiveFontFileName(name: String): String {
+    val ext =
+        name.substringAfterLast('.', "").lowercase().takeIf { it in FONT_EXTENSIONS } ?: "ttf"
+    val stem =
+        ThemeFontStorage.humanName(name)
+            .replace(Regex("[^A-Za-z0-9_-]+"), "-")
+            .trim('-')
+            .ifEmpty { "font" }
+    return "$stem.$ext"
+}
 
 private fun isSafeAssetKey(key: String): Boolean = SAFE_KEY.matches(key)
 
@@ -410,7 +416,13 @@ private fun collectAssets(context: Context, theme: CustomTheme): PendingAssets {
     fun addFont(id: String, choice: FontChoice?) {
         val name = choice?.customFont ?: return
         val bytes = ThemeFontStorage.readBytes(context, name)?.takeIf { it.isNotEmpty() } ?: return
-        val path = "$ZIP_FONTS${archiveFontFileName(name)}"
+        var path = "$ZIP_FONTS${archiveFontFileName(name)}"
+        val existing = files[path]
+        if (existing != null && !existing.contentEquals(bytes)) {
+            // Same display name, different file: fall back to the stored
+            // (unique) file name so the two assets do not overwrite one another.
+            path = "$ZIP_FONTS${name.replace(Regex("[^A-Za-z0-9._-]+"), "-")}"
+        }
         files.putIfAbsent(path, bytes)
         refs += ThemeAsset(id, path)
     }
