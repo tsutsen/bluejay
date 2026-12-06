@@ -173,6 +173,12 @@ class ThemeSettingsTransferTest {
             ),
         )
         assertEquals("Inter", ThemeFontStorage.humanName("Inter.ttf"))
+        assertEquals(
+            "Roboto-Regular",
+            ThemeFontStorage.humanName(
+                "11111111-1111-1111-1111-111111111111_73ea872f-c6c4-4c13-b535-5141e34fcc60_Roboto-Regular_1796562067910.ttf",
+            ),
+        )
     }
 
     private fun zip(vararg entries: Pair<String, String>): ByteArray {

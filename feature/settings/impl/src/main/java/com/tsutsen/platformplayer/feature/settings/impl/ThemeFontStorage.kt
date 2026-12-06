@@ -23,13 +23,17 @@ internal object ThemeFontStorage {
     private val TIMESTAMP_SUFFIX = Regex("_[0-9]{10,}$")
 
     /** Human-readable stem from a stored file name (drops id + timestamp). */
-    fun humanName(fileName: String): String =
-        fileName
-            .substringAfterLast('/')
-            .substringBeforeLast('.')
-            .replaceFirst(ID_PREFIX, "")
-            .replace(TIMESTAMP_SUFFIX, "")
-            .ifBlank { fileName }
+    fun humanName(fileName: String): String {
+        var stem = fileName.substringAfterLast('/').substringBeforeLast('.')
+        // Older imports could carry the source theme id as well as the new
+        // one; strip every leading id rather than only the first.
+        while (true) {
+            val stripped = stem.replaceFirst(ID_PREFIX, "")
+            if (stripped == stem) break
+            stem = stripped
+        }
+        return stem.replace(TIMESTAMP_SUFFIX, "").ifBlank { fileName }
+    }
 
     fun dir(context: Context): File = File(context.filesDir, DIR).apply { mkdirs() }
 
