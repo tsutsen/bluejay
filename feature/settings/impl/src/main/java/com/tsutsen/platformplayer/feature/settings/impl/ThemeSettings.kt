@@ -93,7 +93,7 @@ fun ThemesSection(
             ThemeMode.AUTO -> isSystemInDarkTheme()
         }
 
-    // Import: pick a theme JSON file, validate it and add it to the list.
+    // Import: pick a theme archive, validate it and add it to the list.
     val importLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult

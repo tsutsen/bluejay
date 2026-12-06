@@ -26,10 +26,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.tsutsen.platformplayer.core.designsystem.theme.BluejayTokens
 import com.tsutsen.platformplayer.core.designsystem.theme.SurfaceKeys
 import com.tsutsen.platformplayer.core.designsystem.theme.surfaceBorder
@@ -298,7 +298,9 @@ fun VideoCard(
                 // of title length.
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyMedium,
+                    // Tighter leading than bodyMedium's 20sp; two-line titles
+                    // otherwise leave a visible gap on the grid cards.
+                    style = MaterialTheme.typography.bodyMedium.withLeadingRatio(18f / 14f),
                     fontWeight = FontWeight.SemiBold,
                     minLines = 2,
                     maxLines = 2,
@@ -385,7 +387,7 @@ fun VideoCardPills(
                 text = title,
                 // Tighter leading: bodyMedium's 20sp line height left big gaps
                 // between the two title lines.
-                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 16.sp),
+                style = MaterialTheme.typography.bodyMedium.withLeadingRatio(16f / 14f),
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -452,7 +454,7 @@ fun VideoCardFull(
 
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.withLeadingRatio(18f / 14f),
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -679,7 +681,7 @@ fun VideoCardShorts(
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 16.sp),
+                    style = MaterialTheme.typography.bodyMedium.withLeadingRatio(16f / 14f),
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
@@ -698,6 +700,14 @@ fun VideoCardShorts(
         }
     }
 }
+
+/**
+ * Tighter leading for card titles. The ratio is applied to the style's own
+ * font size, so the line height still grows with the user's font-size scale
+ * (a fixed sp value would overlap at larger sizes).
+ */
+private fun TextStyle.withLeadingRatio(ratio: Float): TextStyle =
+    copy(lineHeight = fontSize * ratio)
 
 /**
  * "1.2M" / "340K" view counts.
