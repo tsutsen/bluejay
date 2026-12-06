@@ -20,7 +20,7 @@
 ### Theming
 - **Free-form color picker** (7 curated presets, saturation/value square, hue band, hex input, live swatch) for palette slots, surface styles, and thumbnail tint — no Material color picker exists in M3 1.5, so it's built in-house on Canvas + gestures.
 - **Live draft preview**: the app behind the theme editor re-themes instantly while editing; draft cleared on dismiss/save.
-- **Theme export/import**: share any custom theme as JSON (`bluejay-theme-*.json`), import with envelope validation and id dedup.
+- **Theme export/import**: share any custom theme as a self-contained ZIP (`bluejay-theme-*.zip`) with a versioned manifest, colors, fonts and per-surface textures; import validates type/version, dedups ids and re-links assets. Older JSON exports still import.
 - **Thumbnail contrast** setting after Desaturate; thumbnails tinted with strength + blend mode; per-theme surface skins/textures, fonts, and video-card text colors follow the theme's Text slot.
 - The theme editor's Custom (per-surface overrides) tab is hidden pending maturity.
 
