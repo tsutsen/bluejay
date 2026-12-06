@@ -36,6 +36,9 @@
 - Watch-later **auto-cleanup** toggle (Settings → Content → Library): removes videos that pass the 95%-watched rule.
 - Unified watch-state policy module (`WatchState`), continue-watching pool size, history-based Started/Watched filters on subs.
 
+### Plugins & login
+- **YouTube login auto-selects the profile**: after the password/2FA step the channel switcher no longer stops the flow when the account has a single profile; with several profiles it falls back to the manual chooser.
+
 ### Platform & infrastructure
 - **Demo mode** (Settings → About): simulated content from bundled artwork, no network fetch; demo playback is a looping slideshow; demo data never touches history or caches.
 - **Updates from GitHub releases**: check/download/install with confirm-before-download.

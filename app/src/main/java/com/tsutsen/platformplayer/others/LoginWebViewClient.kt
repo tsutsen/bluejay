@@ -54,6 +54,10 @@ class LoginWebViewClient : WebViewClient {
         if(BuildConfig.DEBUG)
             Logger.i(TAG, "Login Url Page: " + url);
         super.onPageFinished(view, url);
+        // YouTube's login ends on a profile chooser that normally needs one
+        // extra tap. Arm the watcher on every page so switcher navigations
+        // (including client-side ones) are caught.
+        view?.let { LoginProfileAutoSelect.install(it, url) }
         onPageLoaded.emit(view, url);
     }
 
