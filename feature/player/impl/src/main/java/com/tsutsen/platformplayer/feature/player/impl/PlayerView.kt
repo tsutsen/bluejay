@@ -72,9 +72,7 @@ import com.tsutsen.platformplayer.core.designsystem.component.BluejayModalBottom
 import com.tsutsen.platformplayer.core.designsystem.component.QueueList
 import com.tsutsen.platformplayer.core.ui.AsyncImage
 import com.tsutsen.platformplayer.core.data.repository.impl.DemoPlayback
-import com.tsutsen.platformplayer.core.ui.AsyncImage
 import com.tsutsen.platformplayer.core.ui.GamepadKeyBus
-import com.tsutsen.platformplayer.core.data.repository.impl.DemoPlayback
 import com.tsutsen.platformplayer.core.model.ContentItem
 import com.tsutsen.platformplayer.core.model.DownloadButtonState
 import com.tsutsen.platformplayer.core.model.SavedVideoType

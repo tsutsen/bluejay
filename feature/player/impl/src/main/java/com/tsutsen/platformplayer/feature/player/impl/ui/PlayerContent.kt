@@ -49,9 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tsutsen.platformplayer.core.ui.AsyncImage
 import com.tsutsen.platformplayer.core.data.repository.impl.DemoPlayback
-import com.tsutsen.platformplayer.core.ui.AsyncImage
 import com.tsutsen.platformplayer.core.ui.R
-import com.tsutsen.platformplayer.core.data.repository.impl.DemoPlayback
 import com.tsutsen.platformplayer.core.data.repository.PlaybackEngine
 import com.tsutsen.platformplayer.core.designsystem.theme.SurfaceKeys
 import com.tsutsen.platformplayer.core.designsystem.theme.surfaceColor
@@ -299,21 +297,6 @@ fun PlayerContent(
                         translationX = zoomPanX
                         translationY = zoomPanY
                     },
-            )
-        }
-
-        // Demo playback is a Media3 image item: the PiP surface does not
-        // repaint it after a surface re-attach (PiP entry/exit), leaving a
-        // black frame. Draw the card's artwork directly over the surface so
-        // it survives PiP transitions and the normal page never goes black.
-        val demoImage =
-            state.currentVideo?.takeIf { it.url.startsWith(DemoPlayback.URL_PREFIX) }
-        if (demoImage != null) {
-            AsyncImage(
-                url = demoImage.thumbnailUrl,
-                contentDescription = null,
-                modifier = videoModifier,
-                contentScale = ContentScale.Crop,
             )
         }
 
