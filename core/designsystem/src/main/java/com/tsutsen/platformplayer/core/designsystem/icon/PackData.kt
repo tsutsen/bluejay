@@ -541,9 +541,10 @@ internal val LucidePackData: PackData =
                     ),
                 "Subscriptions" to
                     listOf(
-                        PackPath("M 4.0,11.0 A 9.0,9.0 0.0 0,1 13.0,20.0", fill = false, stroke = true, strokeWidth = 2f),
-                        PackPath("M 4.0,4.0 A 16.0,16.0 0.0 0,1 20.0,20.0", fill = false, stroke = true, strokeWidth = 2f),
-                        PackPath("M 4.0,19.0 A 1.0,1.0 0.0 1,0 6.0,19.0 A 1.0,1.0 0.0 1,0 4.0,19.0", fill = false, stroke = true, strokeWidth = 2f),
+                        PackPath("M 21.0,5.0 L 3.0,5.0", fill = false, stroke = true, strokeWidth = 2f),
+                        PackPath("M 10.0,12.0 L 3.0,12.0", fill = false, stroke = true, strokeWidth = 2f),
+                        PackPath("M 10.0,19.0 L 3.0,19.0", fill = false, stroke = true, strokeWidth = 2f),
+                        PackPath("M 15.0,12.003 A 1.0,1.0 0.0 0,1 16.517,11.144 L 21.514,14.141 A 1.0,1.0 0.0 0,1 21.514,15.859 L 16.517,18.856 A 1.0,1.0 0.0 0,1 15.0,17.996000000000002 L 15.0,12.003", fill = false, stroke = true, strokeWidth = 2f),
                     ),
                 "Subtitles" to
                     listOf(
@@ -716,7 +717,7 @@ internal val IconoirPackData: PackData =
                     ),
                 "ArrowDropDown" to
                     listOf(
-                        PackPath("M 12.0,3.0 L 12.0,21.0 L 20.5,12.5 M 12.0,21.0 L 3.5,12.5", fill = false, stroke = true, strokeWidth = 1.5f),
+                        PackPath("M 6.0,9.0 L 12.0,15.0 L 18.0,9.0", fill = false, stroke = true, strokeWidth = 1.5f),
                     ),
                 "AutoDelete" to
                     listOf(
@@ -1895,9 +1896,11 @@ internal val PhosphorPackData: PackData =
                     ),
                 "Subscriptions" to
                     listOf(
-                        PackPath("M 56.0,136.0 A 64.0,64.0 0.0 0,1 120.0,200.0", fill = false, stroke = true, strokeWidth = 16f),
-                        PackPath("M 56.0,88.0 A 112.0,112.0 0.0 0,1 168.0,200.0", fill = false, stroke = true, strokeWidth = 16f),
-                        PackPath("M 56.0,40.0 A 160.0,160.0 0.0 0,1 216.0,200.0", fill = false, stroke = true, strokeWidth = 16f),
+                        PackPath("M 200.0,192.0 L 200.0,112.0 L 240.0,124.0", fill = false, stroke = true, strokeWidth = 16f),
+                        PackPath("M 40.0,64.0 L 216.0,64.0", fill = false, stroke = true, strokeWidth = 16f),
+                        PackPath("M 40.0,128.0 L 160.0,128.0", fill = false, stroke = true, strokeWidth = 16f),
+                        PackPath("M 40.0,192.0 L 112.0,192.0", fill = false, stroke = true, strokeWidth = 16f),
+                        PackPath("M 152.0,192.0 A 24.0,24.0 0.0 1,0 200.0,192.0 A 24.0,24.0 0.0 1,0 152.0,192.0", fill = false, stroke = true, strokeWidth = 16f),
                     ),
                 "Subtitles" to
                     listOf(
