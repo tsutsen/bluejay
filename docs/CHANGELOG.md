@@ -22,6 +22,7 @@
 - **Live draft preview**: the app behind the theme editor re-themes instantly while editing; draft cleared on dismiss/save.
 - **Three font classes per theme**: Body is the base, Headings and Small text inherit it unless overridden, so one custom font applies everywhere by default.
 - **Tall custom fonts no longer break layouts**: the navigation rail measures at its natural height (labels no longer collide with the next icon), and menu rows grow with their label instead of clipping it, so dropdown labels stay vertically centered.
+- **Variable icons**: app icons render from the bundled Material Symbols variable font instead of static vectors, so selected/unselected (FILL) and the new per-theme **icon thickness** slider (wght 100–700) are real axis changes. Icons without a font glyph fall back to their vector; an icon pack that reports no weight support disables the slider and keeps the stored value for later.
 - **Theme export/import**: share any custom theme as a self-contained ZIP (`bluejay-theme-*.zip`) with a versioned manifest, colors, per-class fonts and per-surface textures; import validates type/version, dedups ids and re-links assets.
 - **Thumbnail contrast** setting after Desaturate; thumbnails tinted with strength + blend mode; per-theme surface skins/textures, fonts, and video-card text colors follow the theme's Text slot.
 - The theme editor's Custom (per-surface overrides) tab is hidden pending maturity.

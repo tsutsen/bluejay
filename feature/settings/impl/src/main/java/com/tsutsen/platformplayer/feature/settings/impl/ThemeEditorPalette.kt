@@ -498,6 +498,9 @@ internal fun ThemeEditor(
                 },
             value = iconWeight.toFloat(),
             valueRange = MinIconWeight.toFloat()..MaxIconWeight.toFloat(),
+            // 50-unit stops keep the number of variable-font typefaces small
+            // while still covering thin (100)..bold (700).
+            steps = 11,
             onValueChange = { iconWeight = it.roundToInt() },
             groupPosition = GroupPosition.Single,
             enabled = iconWeightSupported,

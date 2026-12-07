@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -116,7 +117,7 @@ internal object MaterialSymbolIconPack : IconPack {
         }
 
         val weight = LocalIconWeight.current.coerceIn(MinIconWeight, MaxIconWeight)
-        val family = rememberSymbolFamily(weight, glyph.fill)
+        val family = symbolFamily(weight, glyph.fill)
         val density = LocalDensity.current
         val layoutDirection = LocalLayoutDirection.current
         val semantics =
@@ -149,12 +150,16 @@ internal object MaterialSymbolIconPack : IconPack {
                 // low icon. Give the glyph its natural line box and let it
                 // center (and overflow the 24dp slot) vertically.
                 modifier =
-                    mirror.then(
-                        Modifier.wrapContentHeight(
-                            unbounded = true,
-                            align = Alignment.CenterVertically,
-                        ),
-                    ),
+                    mirror
+                        .then(
+                            Modifier.wrapContentHeight(
+                                unbounded = true,
+                                align = Alignment.CenterVertically,
+                            ),
+                        )
+                        // The codepoint is private-use; accessibility gets the
+                        // icon's contentDescription, never the raw glyph.
+                        .clearAndSetSemantics {},
                 color = if (tint == Color.Unspecified) Color.Black else tint,
                 maxLines = 1,
                 softWrap = false,
@@ -190,13 +195,16 @@ private fun iconSide(maxWidth: Dp, maxHeight: Dp): Dp {
 }
 
 /**
- * A font family carrying one weight/fill combination. Font variation settings
- * are baked into the font, so each combination is a separate (remembered)
- * family; Compose caches the resulting typeface.
+ * A font family carrying one weight/fill combination. Variation settings are
+ * baked into the font object, so each combination is a distinct family; they
+ * are cached process-wide (the slider quantizes to ≤13 weights) instead of
+ * creating a typeface per icon.
  */
-@Composable
-private fun rememberSymbolFamily(weight: Int, fill: Boolean): FontFamily =
-    remember(weight, fill) {
+private val symbolFamilies = HashMap<Int, FontFamily>()
+
+private fun symbolFamily(weight: Int, fill: Boolean): FontFamily {
+    val key = weight * 2 + if (fill) 1 else 0
+    return symbolFamilies.getOrPut(key) {
         FontFamily(
             Font(
                 resId = R.font.material_symbols_rounded,
@@ -209,6 +217,7 @@ private fun rememberSymbolFamily(weight: Int, fill: Boolean): FontFamily =
             ),
         )
     }
+}
 
 @Immutable
 private class Glyph(val text: String, val fill: Boolean)

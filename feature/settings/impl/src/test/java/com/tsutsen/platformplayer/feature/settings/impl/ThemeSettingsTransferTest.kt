@@ -43,6 +43,8 @@ class ThemeSettingsTransferTest {
                           "id": "theme-1",
                           "name": "Archive",
                           "primary": -16777216,
+                          "uiRounding": 40,
+                          "iconWeight": 650,
                           "fonts": {
                             "body": {"family": "INTER", "customFont": "/data/user/0/app/body.ttf"},
                             "heading": {"family": "ROBOTO", "customFont": "/data/user/0/app/head.ttf"},
@@ -71,6 +73,9 @@ class ThemeSettingsTransferTest {
         assertNull(parsed.theme.fonts.heading?.customFont)
         assertEquals(123L, parsed.theme.surfaceStyles.getValue("videoCard").colorArgb)
         assertNull(parsed.theme.surfaceStyles.getValue("videoCard").texturePath)
+        // Scalar appearance fields survive the archive round trip.
+        assertEquals(40, parsed.theme.uiRounding)
+        assertEquals(650, parsed.theme.iconWeight)
     }
 
     @Test
