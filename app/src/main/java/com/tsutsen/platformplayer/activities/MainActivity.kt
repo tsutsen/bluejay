@@ -112,6 +112,15 @@ class MainActivity :
     @Inject
     lateinit var subscriptionDao: com.tsutsen.platformplayer.core.database.dao.SubscriptionDao
 
+    /**
+     * System PiP is temporarily disabled in 0.9.0: on some devices the
+     * window is tap-dead (system controls stop receiving input), closing it
+     * can leave the task pinned, and re-opening the app can render only the
+     * video layer (black). Re-enable once that path is reworked and
+     * validated on-device.
+     */
+    private val pipEnabled = false
+
     /** Jetpack PiP delegate (androidx.core:core-pip), used canonically below. */
     private lateinit var pip: VideoPlaybackPictureInPicture
 
@@ -445,7 +454,7 @@ class MainActivity :
 
     /** Clear a PiP UI state that outlived its window (e.g. after a PiP close). */
     private fun maybeClearStuckPip() {
-        if (isFinishing || isDestroyed) return
+        if (!pipEnabled || isFinishing || isDestroyed) return
         // Never clear during a real PiP session: the window has not resized
         // yet on entry, so a size check would briefly look fullscreen and
         // swap the video-only PiP UI back to the whole app (unresponsive).
@@ -466,7 +475,8 @@ class MainActivity :
         // video-only (or black) UI in a full-size context. Recover with a
         // clean full-screen instance.
         if (
-            (isInPictureInPictureMode || pipActive.value) &&
+            pipEnabled &&
+                (isInPictureInPictureMode || pipActive.value) &&
                 intent.action == Intent.ACTION_MAIN &&
                 intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         ) {
@@ -524,6 +534,7 @@ class MainActivity :
         newConfig: Configuration,
     ) {
         super.onPictureInPictureModeChanged(isInPipMode, newConfig)
+        if (!pipEnabled) return
         pipLog("modeChanged($isInPipMode)")
         pipActive.value = isInPipMode
         if (isInPipMode) {
@@ -622,17 +633,30 @@ class MainActivity :
         // methods push validated params (aspect clamped to
         // 100:239..239:100, sourceRectHint center-cropped to the aspect).
         pip = VideoPlaybackPictureInPicture(this)
+        pip.setEnabled(false)
         // Double-tap "Picture in picture" gesture routes here. This alpha delegate
         // has no enter(), so use the platform API (mode-change still hits onPictureInPictureModeChanged).
-        PipSurface.enterPip = {
-            enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().build())
-        }
-        PipSurface.closePip = {
-            pipLog("closing PiP from the in-window control")
-            pipAutoEnterAllowed.value = false
-            pipActive.value = false
-            runCatching { finishAndRemoveTask() }
-        }
+        PipSurface.enterPip =
+            if (pipEnabled) {
+                {
+                    enterPictureInPictureMode(
+                        android.app.PictureInPictureParams.Builder().build(),
+                    )
+                }
+            } else {
+                null
+            }
+        PipSurface.closePip =
+            if (pipEnabled) {
+                {
+                    pipLog("closing PiP from the in-window control")
+                    pipAutoEnterAllowed.value = false
+                    pipActive.value = false
+                    runCatching { finishAndRemoveTask() }
+                }
+            } else {
+                null
+            }
         pip.addOnPictureInPictureEventListener(
             ContextCompat.getMainExecutor(this),
             object : PictureInPictureDelegate.OnPictureInPictureEventListener {
@@ -645,49 +669,50 @@ class MainActivity :
             },
         )
 
-        // setEnabled drives auto-enter (API 31+): only while a video is
-        // actually playing locally. distinctUntilChanged matters — the
-        // library pushes params on every call, and playerState ticks 10/s.
-        lifecycleScope.launch {
-            kotlinx.coroutines.flow.combine(
-                playerRepository.playerState.map {
-                    // Demo "videos" are stills and their PiP window is a
-                    // platform problem on some devices; don't auto-enter for
-                    // them. Real videos keep auto-PiP, and the explicit
-                    // double-tap gesture can still enter PiP.
-                    it.isPlaying &&
-                        it.currentVideo != null &&
-                        it.currentVideo?.url?.startsWith(DemoPlayback.URL_PREFIX) != true
-                },
-                pipAutoEnterAllowed,
-            ) { playing, allowed -> playing && allowed }
-                .distinctUntilChanged()
-                .collect { pip.setEnabled(it) }
-        }
+        if (pipEnabled) {
+            // setEnabled drives auto-enter (API 31+): only while a video is
+            // actually playing locally. distinctUntilChanged matters — the
+            // library pushes params on every call, and playerState ticks 10/s.
+            lifecycleScope.launch {
+                kotlinx.coroutines.flow.combine(
+                    playerRepository.playerState.map {
+                        // Demo "videos" are stills and their PiP window is a
+                        // platform problem on some devices; don't auto-enter
+                        // for them.
+                        it.isPlaying &&
+                            it.currentVideo != null &&
+                            it.currentVideo?.url?.startsWith(DemoPlayback.URL_PREFIX) != true
+                    },
+                    pipAutoEnterAllowed,
+                ) { playing, allowed -> playing && allowed }
+                    .distinctUntilChanged()
+                    .collect { pip.setEnabled(it) }
+            }
 
-        // setAspectRatio tracks the video size (enter/exit crop).
-        lifecycleScope.launch {
-            playerRepository.playerState
-                .map {
-                    val size = playerRepository.videoSize
-                    if (size != null && size.width > 0 && size.height > 0) {
-                        Rational(size.width, size.height)
-                    } else null
-                }
-                .filterNotNull()
-                .distinctUntilChanged()
-                .collect { pip.setAspectRatio(it) }
-        }
+            // setAspectRatio tracks the video size (enter/exit crop).
+            lifecycleScope.launch {
+                playerRepository.playerState
+                    .map {
+                        val size = playerRepository.videoSize
+                        if (size != null && size.width > 0 && size.height > 0) {
+                            Rational(size.width, size.height)
+                        } else null
+                    }
+                    .filterNotNull()
+                    .distinctUntilChanged()
+                    .collect { pip.setAspectRatio(it) }
+            }
 
-        // setPlayerView: the delegate tracks this view's bounds as the
-        // sourceRectHint (the branch swap means it follows whichever
-        // surface mode is composed — video card in the app tree, full
-        // window in the PiP tree).
-        lifecycleScope.launch {
-            PipSurface.surfaceView
-                .filterNotNull()
-                .distinctUntilChanged()
-                .collect { pip.setPlayerView(it) }
+            // setPlayerView: the delegate tracks this view's bounds as the
+            // sourceRectHint (the branch swap means it follows whichever
+            // surface mode is composed — video card in the app tree, full
+            // window in the PiP tree).
+            lifecycleScope.launch {
+                PipSurface.surfaceView
+                    .filterNotNull()
+                    .distinctUntilChanged()
+                    .collect { pip.setPlayerView(it) }
+            }
         }
 
         if (
