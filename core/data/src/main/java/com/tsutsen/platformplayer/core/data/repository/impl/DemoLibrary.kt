@@ -103,7 +103,7 @@ object DemoLibrary {
     }
 
     fun firstVideoUrl(context: Context, playlistId: Long): String? =
-        playlist(context, playlistId)?.second?.firstOrNull()?.url
+        playlist(context, playlistId)?.second?.firstOrNull()?.let { (it as? VideoCard)?.url }
 
     private fun playlistSection(context: Context): LibrarySection {
         val cards = playlistCards(context)
