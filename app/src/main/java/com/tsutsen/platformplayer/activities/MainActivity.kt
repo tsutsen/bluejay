@@ -445,11 +445,6 @@ class MainActivity :
     /** Clear a PiP UI state that outlived its window (e.g. after a PiP close). */
     private fun maybeClearStuckPip() {
         if (isFinishing || isDestroyed) return
-        // Never clear while the system says we're in PiP: currentWindowMetrics
-        // can keep reporting the full-screen size on some devices, which
-        // previously swapped the video-only PiP UI back to the whole app in
-        // the tiny window (unresponsive controls).
-        if (isInPictureInPictureMode) return
         if (!pipActive.value || windowIsPipSized()) return
         pipLog("clearing stuck pip state (window is fullscreen-sized)")
         pipActive.value = false
@@ -484,12 +479,17 @@ class MainActivity :
     /** True while our window is the small PiP window (vs a full app window). */
     private fun windowIsPipSized(): Boolean {
         if (Build.VERSION.SDK_INT < 30) return pipActive.value
-        val wm = windowManager.currentWindowMetrics.bounds
+        // Use the actual decor view size, not currentWindowMetrics: some
+        // devices keep reporting the full display bounds while the activity
+        // is in PiP, which previously made the self-heal believe a PiP window
+        // was full-size and swap the video-only PiP UI back to the whole app.
+        val decor = window.decorView
+        if (decor.width <= 0 || decor.height <= 0) return pipActive.value
         val real = DisplayMetrics()
         (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
             .getDisplay(Display.DEFAULT_DISPLAY)
             .getRealMetrics(real)
-        return wm.width() < real.widthPixels * 0.8f || wm.height() < real.heightPixels * 0.8f
+        return decor.width < real.widthPixels * 0.8f || decor.height < real.heightPixels * 0.8f
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
