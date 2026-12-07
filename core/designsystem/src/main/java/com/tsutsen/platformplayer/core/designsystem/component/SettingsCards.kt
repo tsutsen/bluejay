@@ -15,7 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
+import com.tsutsen.platformplayer.core.designsystem.icon.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -257,6 +257,8 @@ fun SettingsSliderCard(
     steps: Int = 0,
     onValueChange: (Float) -> Unit,
     groupPosition: GroupPosition = GroupPosition.Single,
+    /** Disabled when the active icon pack cannot render the setting. */
+    enabled: Boolean = true,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -280,6 +282,7 @@ fun SettingsSliderCard(
                 onValueChange = onValueChange,
                 valueRange = valueRange,
                 steps = steps,
+                enabled = enabled,
                 modifier =
                     Modifier
                         .padding(top = Tokens.SpaceXs)

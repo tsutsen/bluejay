@@ -51,6 +51,10 @@ object DraftThemePreview {
     var dynamicColor by mutableStateOf<Boolean?>(null)
         private set
 
+    /** Draft icon weight (Material Symbols wght) while the editor is open. */
+    var iconWeight by mutableStateOf<Int?>(null)
+        private set
+
     /** Editor activates + pushes a snapshot; called on every draft change. */
     fun update(
         light: ColorScheme?,
@@ -58,12 +62,14 @@ object DraftThemePreview {
         fonts: ThemeFonts? = null,
         uiRounding: Int? = null,
         dynamicColor: Boolean? = null,
+        iconWeight: Int? = null,
     ) {
         this.light = light
         this.dark = dark
         this.fonts = fonts
         this.uiRounding = uiRounding
         this.dynamicColor = dynamicColor
+        this.iconWeight = iconWeight
         active = true
     }
 
@@ -81,5 +87,6 @@ object DraftThemePreview {
         fonts = null
         uiRounding = null
         dynamicColor = null
+        iconWeight = null
     }
 }

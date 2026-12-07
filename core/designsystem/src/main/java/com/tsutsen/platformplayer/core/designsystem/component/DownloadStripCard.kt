@@ -16,7 +16,7 @@ import androidx.compose.material.icons.filled.Close
 import com.tsutsen.platformplayer.core.designsystem.icon.Download
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
+import com.tsutsen.platformplayer.core.designsystem.icon.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme

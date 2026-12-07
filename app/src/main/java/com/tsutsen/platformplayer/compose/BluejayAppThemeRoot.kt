@@ -16,6 +16,8 @@ import com.tsutsen.platformplayer.core.datastore.model.ThemeMode
 import com.tsutsen.platformplayer.core.datastore.model.ThemeThumbnails
 import com.tsutsen.platformplayer.core.datastore.model.resolve
 import com.tsutsen.platformplayer.core.datastore.model.resolveFonts
+import com.tsutsen.platformplayer.core.designsystem.icon.DefaultIconWeight
+import com.tsutsen.platformplayer.core.designsystem.icon.LocalIconWeight
 import com.tsutsen.platformplayer.core.designsystem.theme.BluejayTheme
 import com.tsutsen.platformplayer.core.designsystem.theme.ThemeEngine
 import com.tsutsen.platformplayer.core.ui.LocalThumbnailContrast
@@ -109,6 +111,11 @@ fun BluejayAppThemeRoot(
     val themeDynamicColor = activeTheme?.dynamicColor ?: appearance.dynamicColor
     val effectiveRounding =
         if (previewActive) DraftThemePreview.uiRounding ?: themeRounding else themeRounding
+    // Icon weight is per-theme too; the editor previews its draft over the
+    // active theme while the sheet is open.
+    val themeIconWeight = activeTheme?.iconWeight ?: DefaultIconWeight
+    val effectiveIconWeight =
+        if (previewActive) DraftThemePreview.iconWeight ?: themeIconWeight else themeIconWeight
     val effectiveDynamicColor =
         if (previewActive) {
             DraftThemePreview.dynamicColor ?: themeDynamicColor
@@ -144,6 +151,7 @@ fun BluejayAppThemeRoot(
     val thumbnails = activeTheme?.thumbnails ?: ThemeThumbnails()
 
     CompositionLocalProvider(
+        LocalIconWeight provides effectiveIconWeight,
         // The tint color is normalized opaque: how much mixes in is the
         // strength pref, not whatever alpha an old picker baked in.
         LocalThumbnailTint provides thumbnails.tintArgb?.let { Color(it).copy(alpha = 1f) },

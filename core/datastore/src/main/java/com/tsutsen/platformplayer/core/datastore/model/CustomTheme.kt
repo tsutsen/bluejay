@@ -44,6 +44,12 @@ data class CustomTheme(
     val fonts: ThemeFonts = ThemeFonts(),
     /** 0..200 UI rounding (100 = shipped radii), same scale as Appearance. */
     val uiRounding: Int? = null,
+    /**
+     * Icon stroke weight on the Material Symbols `wght` axis, 100 (thin)..
+     * 700 (bold); 400 = regular. Null when the theme has never set it. Icon
+     * packs that cannot render a weight ignore it, but the value is kept.
+     */
+    val iconWeight: Int? = null,
     /** Material You wallpaper colors; null = inherit the app default. */
     val dynamicColor: Boolean? = null,
 )

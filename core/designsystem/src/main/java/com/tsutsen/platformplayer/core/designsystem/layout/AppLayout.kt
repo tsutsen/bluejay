@@ -36,7 +36,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.BottomAppBarDefaults
 import androidx.compose.material3.BottomAppBarState
 import androidx.compose.material3.FlexibleBottomAppBar
-import androidx.compose.material3.Icon
+import com.tsutsen.platformplayer.core.designsystem.icon.Icon
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRailItem

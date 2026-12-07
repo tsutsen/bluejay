@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BorderStyle
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RoundedCorner
@@ -42,7 +43,11 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import com.tsutsen.platformplayer.core.designsystem.icon.DefaultIconWeight
+import com.tsutsen.platformplayer.core.designsystem.icon.Icon
+import com.tsutsen.platformplayer.core.designsystem.icon.LocalIconPack
+import com.tsutsen.platformplayer.core.designsystem.icon.MaxIconWeight
+import com.tsutsen.platformplayer.core.designsystem.icon.MinIconWeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -161,6 +166,9 @@ internal fun ThemeEditor(
     var uiRounding by remember(initial) {
         mutableStateOf(initial?.uiRounding ?: defaultRounding)
     }
+    var iconWeight by remember(initial) {
+        mutableStateOf(initial?.iconWeight ?: DefaultIconWeight)
+    }
     var dynamicColor by remember(initial) {
         mutableStateOf(initial?.dynamicColor ?: defaultDynamicColor)
     }
@@ -241,13 +249,14 @@ internal fun ThemeEditor(
     DisposableEffect(Unit) {
         onDispose { DraftThemePreview.clear() }
     }
-    LaunchedEffect(draftSchemes, bodyFont, headingFont, smallFont, uiRounding, dynamicColor) {
+    LaunchedEffect(draftSchemes, bodyFont, headingFont, smallFont, uiRounding, iconWeight, dynamicColor) {
         DraftThemePreview.update(
             draftSchemes.light,
             draftSchemes.dark,
             ThemeFonts(body = bodyFont, heading = headingFont, small = smallFont),
             uiRounding,
             dynamicColor,
+            iconWeight,
         )
     }
     LaunchedEffect(Unit) {
@@ -473,6 +482,28 @@ internal fun ThemeEditor(
         }
 
         Text(
+            text = "Icons",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+        )
+        val iconWeightSupported = LocalIconPack.current.supportsWeight
+        SettingsSliderCard(
+            icon = Icons.Filled.BorderStyle,
+            title = "Icon thickness",
+            subtitle =
+                if (iconWeightSupported) {
+                    "Stroke weight of the active icon pack"
+                } else {
+                    "The active icon pack has a fixed thickness"
+                },
+            value = iconWeight.toFloat(),
+            valueRange = MinIconWeight.toFloat()..MaxIconWeight.toFloat(),
+            onValueChange = { iconWeight = it.roundToInt() },
+            groupPosition = GroupPosition.Single,
+            enabled = iconWeightSupported,
+        )
+
+        Text(
             text = "Shape",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Medium,
@@ -518,6 +549,7 @@ internal fun ThemeEditor(
                         thumbnails = thumbnails,
                         fonts = ThemeFonts(body = bodyFont, heading = headingFont, small = smallFont),
                         uiRounding = uiRounding,
+                        iconWeight = iconWeight,
                         dynamicColor = dynamicColor,
                     ),
                 )
