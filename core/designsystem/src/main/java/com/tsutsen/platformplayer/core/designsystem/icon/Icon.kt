@@ -2,6 +2,7 @@ package com.tsutsen.platformplayer.core.designsystem.icon
 
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Icon as MaterialIcon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
@@ -143,7 +144,17 @@ internal object MaterialSymbolIconPack : IconPack {
             val sideSp = with(density) { side.toSp() }
             Text(
                 text = glyph.text,
-                modifier = mirror,
+                // The icon font's ascent+descent is 1.2em: a 1em line box
+                // puts the baseline 0.1em below the box, which reads as a
+                // low icon. Give the glyph its natural line box and let it
+                // center (and overflow the 24dp slot) vertically.
+                modifier =
+                    mirror.then(
+                        Modifier.wrapContentHeight(
+                            unbounded = true,
+                            align = Alignment.CenterVertically,
+                        ),
+                    ),
                 color = if (tint == Color.Unspecified) Color.Black else tint,
                 maxLines = 1,
                 softWrap = false,
@@ -153,10 +164,10 @@ internal object MaterialSymbolIconPack : IconPack {
                     TextStyle(
                         fontFamily = family,
                         fontSize = sideSp,
-                        // The glyph is exactly one em; a matching line height
-                        // keeps it centered in the icon box with no extra
-                        // leading from the global typography.
-                        lineHeight = sideSp,
+                        // Material Symbols: ascent 1.1em, descent 0.1em.
+                        // Matching that natural line height keeps the glyph's
+                        // optical centre on the icon box's centre.
+                        lineHeight = sideSp * 1.2f,
                         fontWeight = FontWeight.Normal,
                         fontSynthesis = FontSynthesis.None,
                         letterSpacing = 0.sp,
