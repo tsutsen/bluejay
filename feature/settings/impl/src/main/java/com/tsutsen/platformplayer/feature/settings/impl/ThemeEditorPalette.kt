@@ -293,6 +293,12 @@ internal fun ThemeEditor(
             modifier = Modifier.fillMaxWidth(),
         )
 
+        Text(
+            text = "Colors",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+        )
+
         // Dynamic color is the first choice: with wallpaper colors enabled
         // there is no custom palette to edit, so the color controls below are
         // hidden (the theme still keeps its stored colors for toggling back).
@@ -307,19 +313,13 @@ internal fun ThemeEditor(
 
         if (tab == 0) {
             if (!dynamicColor) {
-                // Colors: label left, three unlabeled key-color buttons right.
+                // Key colors: three unlabeled buttons, right-aligned. The
+                // section header above already says "Colors".
                 ThemeControlCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceMd),
+                        horizontalArrangement = Arrangement.End,
                     ) {
-                        Text(
-                            text = "Colors",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f),
-                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
                             ThemeColorSlot(
                                 label = stringResource(R.string.settings_theme_editor_primary),
