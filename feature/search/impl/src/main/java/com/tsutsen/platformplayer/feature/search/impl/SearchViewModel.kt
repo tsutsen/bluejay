@@ -64,10 +64,13 @@ class SearchViewModel
             )
 
         // History lives in persisted settings (survives tab switches and app
-        // restarts); this is the live view over it.
+        // restarts); this is the live view over it. Demo mode never exposes
+        // the real account's queries: it shows a fixed sample list instead.
         val searchHistoryFlow: StateFlow<List<String>> =
             settingsRepository.preferences
-                .map { it.searchHistory }
+                .map { prefs ->
+                    if (prefs.other.demoMode) DEMO_QUERIES else prefs.searchHistory
+                }
                 .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
         // Which kind of content to search for (media / creators / playlists).
@@ -191,6 +194,7 @@ class SearchViewModel
          * Add a query to search history (deduplicated, max 10, persisted).
          */
         private suspend fun addToHistory(query: String) {
+            if (settingsRepository.preferences.value.other.demoMode) return
             val trimmed = query.trim()
             if (trimmed.isEmpty()) return
             // Mutex guards the read-modify-write: two concurrent searches
@@ -212,6 +216,7 @@ class SearchViewModel
          * Clear all search history.
          */
         fun clearHistory() {
+            if (settingsRepository.preferences.value.other.demoMode) return
             viewModelScope.launch {
                 settingsRepository.updateGeneral("searchHistory", emptyList<String>())
             }
@@ -221,6 +226,7 @@ class SearchViewModel
          * Delete a single query from search history.
          */
         fun deleteFromHistory(query: String) {
+            if (settingsRepository.preferences.value.other.demoMode) return
             viewModelScope.launch {
                 val current =
                     settingsRepository.preferences.value.searchHistory
@@ -229,4 +235,16 @@ class SearchViewModel
                 settingsRepository.updateGeneral("searchHistory", current)
             }
         }
+
+    private companion object {
+        /** Placeholder search history shown only in demo mode. */
+        val DEMO_QUERIES =
+            listOf(
+                "starry night",
+                "great wave",
+                "portrait",
+                "sunrise",
+                "museum",
+            )
     }
+}

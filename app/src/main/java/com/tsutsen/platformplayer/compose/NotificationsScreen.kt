@@ -40,6 +40,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tsutsen.platformplayer.core.data.repository.DownloadsRepository
+import com.tsutsen.platformplayer.core.data.repository.SettingsRepository
 import com.tsutsen.platformplayer.stats.WatchStats
 import com.tsutsen.platformplayer.stats.WatchStatsBuilder
 import com.tsutsen.platformplayer.core.designsystem.component.DownloadStripCard
@@ -53,11 +54,13 @@ import com.tsutsen.platformplayer.core.database.dao.SubscriptionDao
 import kotlinx.coroutines.flow.combine
 import com.tsutsen.platformplayer.core.database.entity.NotificationEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import com.tsutsen.platformplayer.core.ui.AsyncImage
 import com.tsutsen.platformplayer.core.ui.RelativeTime
+import com.tsutsen.platformplayer.demo.DemoContent
 import com.tsutsen.platformplayer.feature.player.impl.HistoryTracker
 import com.tsutsen.platformplayer.feature.player.impl.PlayerViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -80,17 +83,28 @@ class NotificationsViewModel
         private val downloadsRepository: DownloadsRepository,
         private val historyTracker: HistoryTracker,
         private val subscriptionDao: SubscriptionDao,
+        private val settingsRepository: SettingsRepository,
     ) : ViewModel() {
+        val demoMode: StateFlow<Boolean> =
+            settingsRepository.preferences
+                .map { it.other.demoMode }
+                .distinctUntilChanged()
+                .stateIn(
+                    viewModelScope,
+                    SharingStarted.WhileSubscribed(5_000),
+                    settingsRepository.preferences.value.other.demoMode,
+                )
+
         val notifications: StateFlow<List<NotificationEntity>> =
-            notificationDao
-                .observeAll()
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+            combine(notificationDao.observeAll(), demoMode) { real, demo ->
+                if (demo) DemoContent.notifications() else real
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
         /** In-flight downloads (not complete) for the Feed's progress widget. */
         val activeDownloads: StateFlow<List<DownloadInfo>> =
-            downloadsRepository.downloads
-                .map { list -> list.filter { !it.done } }
-                .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+            combine(downloadsRepository.downloads, demoMode) { list, demo ->
+                if (demo) emptyList() else list.filter { !it.done }
+            }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
         /** Aggregated watch stats for the Dash stats card / detail screen. */
         private val _watchStats = MutableStateFlow(WatchStats.Empty)
@@ -105,32 +119,41 @@ class NotificationsViewModel
                 // Combine with subscriptions so top creators get the
                 // channel avatar (history only stores the video thumbnail).
                 combine(
+                    demoMode,
                     historyTracker.observeHistory(),
                     subscriptionDao.observeAll(),
-                ) { history, subs ->
-                    history to subs.associate { it.channelId to it.thumbnailUrl }
-                }.collect { (history, avatars) ->
+                ) { demo, history, subs ->
+                    Triple(demo, history, subs.associate { it.channelId to it.thumbnailUrl })
+                }.collect { (demo, history, avatars) ->
                     _watchStats.value =
-                        withContext(Dispatchers.IO) {
-                            WatchStatsBuilder.build(history, channelAvatars = avatars)
+                        if (demo) {
+                            DemoContent.watchStats()
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                WatchStatsBuilder.build(history, channelAvatars = avatars)
+                            }
                         }
                 }
             }
         }
 
         fun markRead(id: Long) {
+            if (settingsRepository.preferences.value.other.demoMode) return
             viewModelScope.launch { notificationDao.markRead(id) }
         }
 
         fun markAllRead() {
+            if (settingsRepository.preferences.value.other.demoMode) return
             viewModelScope.launch { notificationDao.markAllRead() }
         }
 
         fun clearAll() {
+            if (settingsRepository.preferences.value.other.demoMode) return
             viewModelScope.launch { notificationDao.clear() }
         }
 
         fun cancelDownload(url: String) {
+            if (settingsRepository.preferences.value.other.demoMode) return
             viewModelScope.launch { downloadsRepository.cancelDownload(url) }
         }
     }
@@ -141,7 +164,10 @@ fun NotificationsScreen(
     viewModel: NotificationsViewModel = hiltViewModel(),
 ) {
     val notifications by viewModel.notifications.collectAsState()
+    val demoMode by viewModel.demoMode.collectAsState()
     val queue by playerViewModel.queue.collectAsState(initial = emptyList())
+    // A real queue is user data; demo mode shows an empty placeholder.
+    val displayQueue = if (demoMode) emptyList() else queue
     val playerUi by playerViewModel.uiState.collectAsState()
     val playerLoaded = playerUi as? com.tsutsen.platformplayer.feature.player.impl.PlayerUiState.Loaded
     val activeDownloads by viewModel.activeDownloads.collectAsState(initial = emptyList())
@@ -182,7 +208,7 @@ fun NotificationsScreen(
         ) {
             // Persistent queue card at the top of the Dash.
             QueueStripCard(
-                queue = queue,
+                queue = displayQueue,
                 current = playerLoaded?.currentVideo,
                 isPlaying = playerLoaded?.isPlaying ?: false,
                 onPlay = { index -> playerViewModel.playQueueItem(index) },

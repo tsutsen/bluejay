@@ -56,6 +56,7 @@ import com.tsutsen.platformplayer.feature.player.impl.PlayerEvent
 import com.tsutsen.platformplayer.feature.player.impl.PlayerEventBus
 import com.tsutsen.platformplayer.feature.player.impl.SystemControls
 import com.tsutsen.platformplayer.stats.WatchStats
+import com.tsutsen.platformplayer.demo.DemoContent
 import com.tsutsen.platformplayer.stats.WatchStatsBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -194,16 +195,28 @@ internal fun CompanionContent(
     // writes to) and the stats derived from it — the same pipeline as the
     // Dash tab card on the main screen. Subscriptions supply the channel
     // avatars (history rows only store video thumbnails).
-    val history by historyTracker.observeHistory().collectAsState(initial = emptyList())
+    val realHistory by historyTracker.observeHistory().collectAsState(initial = emptyList())
     val subscriptions by subscriptionDao.observeAll().collectAsState(initial = emptyList())
+    val demoMode = prefsState?.other?.demoMode == true
+    // Demo mode never surfaces the real account's watch history.
+    val history =
+        if (demoMode) {
+            remember(demoMode) { DemoContent.demoHistory() }
+        } else {
+            realHistory
+        }
     var watchStats by remember { mutableStateOf(WatchStats()) }
-    LaunchedEffect(history, subscriptions) {
+    LaunchedEffect(history, subscriptions, demoMode) {
         watchStats =
-            withContext(Dispatchers.IO) {
-                WatchStatsBuilder.build(
-                    history,
-                    channelAvatars = subscriptions.associate { it.channelId to it.thumbnailUrl },
-                )
+            if (demoMode) {
+                DemoContent.watchStats()
+            } else {
+                withContext(Dispatchers.IO) {
+                    WatchStatsBuilder.build(
+                        history,
+                        channelAvatars = subscriptions.associate { it.channelId to it.thumbnailUrl },
+                    )
+                }
             }
     }
     // A URL-only play (library slots, etc.) enriches from history when the

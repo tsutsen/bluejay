@@ -1,13 +1,16 @@
 package com.tsutsen.platformplayer.demo
 
 import android.net.Uri
-import com.tsutsen.platformplayer.core.ui.R
 import com.tsutsen.platformplayer.core.data.repository.impl.DemoPlayback
+import com.tsutsen.platformplayer.core.database.entity.HistoryEntity
+import com.tsutsen.platformplayer.core.database.entity.NotificationEntity
 import com.tsutsen.platformplayer.core.datastore.model.AppPreferences
 import com.tsutsen.platformplayer.core.model.ContentItem
 import com.tsutsen.platformplayer.core.model.VideoCard
 import com.tsutsen.platformplayer.di.SettingsRepositoryImpl
 import com.tsutsen.platformplayer.states.StateApp
+import com.tsutsen.platformplayer.stats.WatchStats
+import com.tsutsen.platformplayer.stats.WatchStatsBuilder
 
 /**
  * Demo mode (Settings > About) content generator: simulated local video
@@ -74,11 +77,74 @@ object DemoContent {
         )
     }
 
-    /** The 6 bundled demo images as playable `android.resource://` uris. */
+    /**
+     * Synthetic watch history for the Dash stats / top creators and the
+     * companion continue widget. Deterministic, in memory only — never
+     * written to Room.
+     */
+    fun demoHistory(count: Int = 42): List<HistoryEntity> {
+        val now = System.currentTimeMillis()
+        val day = 24L * 60 * 60 * 1000
+        return (0 until count).map { i ->
+            val page = 100 + i / 24
+            val index = i % 24
+            val card = card(page, index)
+            val seed = DemoPlayback.seedFor(page, index)
+            val duration = card.durationMs ?: DemoPlayback.durationMs(seed)
+            val watched =
+                (duration * (0.12 + (i % 8) * 0.09)).toLong().coerceIn(1L, duration)
+            val watchedAt = now - (i % 30) * day - (i % 11) * 37L * 60 * 1000
+            HistoryEntity(
+                contentUrl = card.url,
+                title = card.title,
+                author = card.author,
+                thumbnailUrl = card.thumbnailUrl,
+                lastPositionMs = watched,
+                totalDurationMs = duration,
+                watchedMs = watched,
+                watchedAt = watchedAt,
+                viewedAt = watchedAt,
+                authorUrl = card.authorUrl,
+                viewCount = card.viewCount ?: 0,
+                postedAt = card.publishedAt ?: 0,
+            )
+        }
+    }
+
+    /** Demo stats built from [demoHistory], with sample channel avatars. */
+    fun watchStats(): WatchStats {
+        val avatars =
+            (1..4).associate { n ->
+                "demo://channel/$n" to resourceUri("demo_$n")
+            }
+        return WatchStatsBuilder.build(demoHistory(), channelAvatars = avatars)
+    }
+
+    /** Placeholder notifications for the Dash tab (in memory only). */
+    fun notifications(count: Int = 8): List<NotificationEntity> {
+        val now = System.currentTimeMillis()
+        return (0 until count).map { i ->
+            val page = 70 + i / 4
+            val card = card(page, i % 4)
+            NotificationEntity(
+                id = -(i + 1L),
+                subscriptionUrl = card.authorUrl.orEmpty(),
+                subscriptionName = card.author.orEmpty(),
+                contentUrl = card.url,
+                title = card.title,
+                thumbnailUrl = card.thumbnailUrl,
+                timestamp = now - (i + 1) * 3_700_000L,
+                isRead = i >= 4,
+            )
+        }
+    }
+
+    /** Bundled demo images as playable `android.resource://` uris. */
     fun imageUris(): List<String> {
         val context = StateApp.instance.contextOrNull ?: return emptyList()
-        return demoResIds().map { resId ->
-            Uri.parse("android.resource://${context.packageName}/$resId").toString()
+        return (1..DemoPlayback.IMAGE_COUNT).mapNotNull { n ->
+            val resId = context.resources.getIdentifier("demo_$n", "drawable", context.packageName)
+            if (resId == 0) null else Uri.parse("android.resource://${context.packageName}/$resId").toString()
         }
     }
 
@@ -104,5 +170,4 @@ object DemoContent {
         return Uri.parse("android.resource://${context.packageName}/$resId").toString()
     }
 
-    private fun demoResIds(): List<Int> = listOf(R.drawable.demo_1, R.drawable.demo_2, R.drawable.demo_3, R.drawable.demo_4, R.drawable.demo_5, R.drawable.demo_6)
 }
