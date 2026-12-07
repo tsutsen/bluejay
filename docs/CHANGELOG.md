@@ -43,7 +43,7 @@
 - **YouTube login auto-selects the profile**: after the password/2FA step the channel switcher no longer stops the flow when the account has a single profile; with several profiles it falls back to the manual chooser.
 
 ### Platform & infrastructure
-- **Demo mode** (Settings → About): simulated content from bundled artwork, no network fetch; demo playback is a looping slideshow; demo data never touches history or caches.
+- **Demo mode** (Settings → About): simulated content from 18 bundled public-domain artworks, no network fetch. The feed, library (saved sections + playlists), Dash stats/top creators, notifications and search history all become deterministic placeholders; each video plays its own thumbnail as the image, with lorem-ipsum descriptions. Demo data never touches history, caches or the real library.
 - **Updates from GitHub releases**: check/download/install with confirm-before-download.
 - **Dependency version catalog** (`gradle/libs.versions.toml`), Compose BOM 2026.08 / Material3 1.5.0-beta02, protobuf/ffmpeg vendoring, R8 keep rules for Javet/V8 and protobuf-lite.
 - **12-locale i18n** (ar, de, es, fr, it, ja, ko, pt, ru, tr, zh) after extracting 333 strings into `core/ui`.

@@ -176,9 +176,6 @@ fun PlayerControls(
     val floatingContentVisible by remember(surface) {
         derivedStateOf { surface.floatingAlphaNow() > 0.01f }
     }
-    val floatingShadowVisible by remember(surface) {
-        derivedStateOf { surface.floatingAlphaNow() > 0.5f }
-    }
 
     // Measured heights of the top/bottom control bars — used to shift the gesture
     // badge so it never overlaps the visible controls.
@@ -403,24 +400,6 @@ fun PlayerControls(
             // the offset/size that must stay continuous with the video rect - is
             // unconditional.
             if (floatingContentVisible) {
-                // Shadow (hidden during morph transition)
-                if (floatingShadowVisible) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .offset {
-                                    IntOffset(0, (4f * density.density * surface.floatingAlphaNow()).roundToInt())
-                                }
-                                .graphicsLayer { alpha = 0.15f * surface.floatingAlphaNow() }
-                                .background(
-                                    Color.Black,
-                                    RoundedCornerShape(
-                                        surface.videoLayout(isLandscape, density).cornerRadius,
-                                    ),
-                                ),
-                    )
-                }
                 Box(
                     modifier =
                         Modifier

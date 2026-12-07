@@ -50,6 +50,19 @@ object DemoPlayback {
             " — remastered",
         )
 
+    private val DESCRIPTIONS =
+        listOf(
+            "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer posuere erat a " +
+                "ante venenatis dapibus posuere velit aliquet. Cras mattis consectetur purus sit " +
+                "amet fermentum. Donec ullamcorper nulla non metus auctor fringilla.",
+            "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Vestibulum id ligula " +
+                "porta felis euismod semper. Maecenas faucibus mollis interdum. Aenean lacinia " +
+                "bibendum nulla sed consectetur.",
+            "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Etiam porta sem malesuada " +
+                "magna mollis euismod. Nullam quis risus eget urna mollis ornare vel eu leo. " +
+                "Morbi leo risus, porta ac consectetur ac, vestibulum at eros.",
+        )
+
     /** Seed for a demo url: `page * 1000 + index` (stable per page/index). */
     fun seedFor(page: Int, index: Int): Long = page * 1000L + index
 
@@ -68,6 +81,9 @@ object DemoPlayback {
         val suffix = SUFFIXES[((seed / TITLES.size) % SUFFIXES.size).toInt()]
         return base + suffix
     }
+
+    /** Placeholder description for the video page. */
+    fun description(seed: Long): String = DESCRIPTIONS[(seed % DESCRIPTIONS.size).toInt()]
 
     /** Deterministic channel name (Demo Channel 1..4). */
     fun channel(seed: Long): String = "Demo Channel ${(seed % 4) + 1}"

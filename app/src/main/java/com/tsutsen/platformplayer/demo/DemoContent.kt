@@ -73,7 +73,7 @@ object DemoContent {
             publishedAt = DemoPlayback.publishedAt(seed),
             durationMs = DemoPlayback.durationMs(seed),
             viewCount = DemoPlayback.viewCount(seed),
-            description = "Demo mode content — no network fetch",
+            description = DemoPlayback.description(seed),
         )
     }
 

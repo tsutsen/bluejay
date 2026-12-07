@@ -628,8 +628,13 @@ class PlayerRepositoryImpl(
             initial?.thumbnailUrl?.takeIf { it.isNotBlank() }
                 ?: demoResourceUri(DemoPlayback.thumbnailResName(seed))
         val durationMs = initial?.durationMs?.takeIf { it > 0L } ?: DemoPlayback.durationMs(seed)
+        val description = DemoPlayback.description(seed)
         val item =
-            initial?.copy(durationMs = durationMs, thumbnailUrl = imageUri)
+            initial?.copy(
+                durationMs = durationMs,
+                thumbnailUrl = imageUri,
+                description = description,
+            )
                 ?: com.tsutsen.platformplayer.core.model.ContentItem(
                     id = "demo-$page-$index",
                     url = videoId,
@@ -645,7 +650,7 @@ class PlayerRepositoryImpl(
                     contentType = com.tsutsen.platformplayer.core.model.ContentType.VIDEO,
                     publishedAt = DemoPlayback.publishedAt(seed),
                     durationMs = durationMs,
-                    description = "Demo mode content — no network fetch",
+                    description = description,
                 )
 
         // The player was closed (or superseded) before this play ran.
