@@ -293,130 +293,140 @@ internal fun ThemeEditor(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Text(
-            text = "Colors",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Medium,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceSm)) {
+            Text(
+                text = "Colors",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
+                // Dynamic color is the first choice: with wallpaper colors
+                // enabled there is no custom palette to edit, so the color
+                // controls below are hidden (the theme still keeps its stored
+                // colors for toggling back).
+                SettingsSwitchCard(
+                    icon = Icons.Filled.Palette,
+                    title = "Dynamic color",
+                    subtitle = "Material You colors from wallpaper",
+                    checked = dynamicColor,
+                    onCheckedChange = { dynamicColor = it },
+                    groupPosition = GroupPosition.Single,
+                )
 
-        // Dynamic color is the first choice: with wallpaper colors enabled
-        // there is no custom palette to edit, so the color controls below are
-        // hidden (the theme still keeps its stored colors for toggling back).
-        SettingsSwitchCard(
-            icon = Icons.Filled.Palette,
-            title = "Dynamic color",
-            subtitle = "Material You colors from wallpaper",
-            checked = dynamicColor,
-            onCheckedChange = { dynamicColor = it },
-            groupPosition = GroupPosition.Single,
-        )
-
-        if (tab == 0) {
-            if (!dynamicColor) {
-                // Key colors: three unlabeled buttons, right-aligned. The
-                // section header above already says "Colors".
-                ThemeControlCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
-                            ThemeColorSlot(
-                                label = stringResource(R.string.settings_theme_editor_primary),
-                                color = primary,
-                                optional = false,
-                                showLabel = false,
-                                onPick = { pickSlot = ThemeSlot.PRIMARY },
-                                onClear = {},
-                            )
-                            ThemeColorSlot(
-                                label = stringResource(R.string.settings_theme_editor_secondary),
-                                color = secondary,
-                                optional = true,
-                                showLabel = false,
-                                onPick = { pickSlot = ThemeSlot.SECONDARY },
-                                onClear = { secondary = null },
-                            )
-                            ThemeColorSlot(
-                                label = stringResource(R.string.settings_theme_editor_background),
-                                color = background,
-                                optional = true,
-                                showLabel = false,
-                                onPick = { pickSlot = ThemeSlot.BACKGROUND },
-                                onClear = { background = null },
-                            )
-                        }
-                    }
-                }
-
-                // Palette variants: label above, swatches wrap on narrow
-                // screens (six styles no longer fit one label+row layout).
-                ThemeControlCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceSm)) {
-                        Text(
-                            text = stringResource(R.string.settings_theme_editor_palette_style),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
-                            verticalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
+                if (tab == 0 && !dynamicColor) {
+                    // Key colors: three unlabeled buttons, right-aligned.
+                    ThemeControlCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceMd),
                         ) {
-                            PaletteStyle.entries.forEach { option ->
-                                PaletteSwatchSquare(
-                                    scheme = styleSchemes.getValue(option),
-                                    selected = style == option,
-                                    onClick = { style = option },
-                                    modifier = Modifier.size(48.dp),
+                            Text(
+                                text = "Key colors",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
+                                ThemeColorSlot(
+                                    label = stringResource(R.string.settings_theme_editor_primary),
+                                    color = primary,
+                                    optional = false,
+                                    showLabel = false,
+                                    onPick = { pickSlot = ThemeSlot.PRIMARY },
+                                    onClear = {},
+                                )
+                                ThemeColorSlot(
+                                    label = stringResource(R.string.settings_theme_editor_secondary),
+                                    color = secondary,
+                                    optional = true,
+                                    showLabel = false,
+                                    onPick = { pickSlot = ThemeSlot.SECONDARY },
+                                    onClear = { secondary = null },
+                                )
+                                ThemeColorSlot(
+                                    label = stringResource(R.string.settings_theme_editor_background),
+                                    color = background,
+                                    optional = true,
+                                    showLabel = false,
+                                    onPick = { pickSlot = ThemeSlot.BACKGROUND },
+                                    onClear = { background = null },
                                 )
                             }
                         }
                     }
-                }
 
-                // Contrast: its own card, slider below the label/value row.
-                ThemeControlCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_theme_editor_contrast),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            text = if (contrast == 0f) "standard" else (contrast * 100).roundToInt().toString() + "%",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // Palette variants: label above, swatches wrap on narrow
+                    // screens (six styles no longer fit one label+row layout).
+                    ThemeControlCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceSm)) {
+                            Text(
+                                text = stringResource(R.string.settings_theme_editor_palette_style),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
+                                verticalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
+                            ) {
+                                PaletteStyle.entries.forEach { option ->
+                                    PaletteSwatchSquare(
+                                        scheme = styleSchemes.getValue(option),
+                                        selected = style == option,
+                                        onClick = { style = option },
+                                        modifier = Modifier.size(48.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Contrast: its own card, slider below the label/value row.
+                    ThemeControlCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_theme_editor_contrast),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = if (contrast == 0f) "standard" else (contrast * 100).roundToInt().toString() + "%",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Slider(
+                            value = contrast,
+                            onValueChange = { contrast = it },
+                            valueRange = -1f..1f,
+                            steps = 3,
                         )
                     }
-                    Slider(
-                        value = contrast,
-                        onValueChange = { contrast = it },
-                        valueRange = -1f..1f,
-                        steps = 3,
+
+                    // Light/dark previews sit right under contrast, before the
+                    // per-surface/thumbnail/font sections.
+                    ThemeComponentPreview(
+                        primary = primary,
+                        secondary = secondary,
+                        tertiary = tertiary,
+                        background = background,
+                        style = style,
+                        contrast = contrast,
+                        surfaceStyles = surfaceStyles,
+                        previewDark = previewDark,
+                        onSelectPreview = { dark ->
+                            previewDark = dark
+                            DraftThemePreview.setPreviewDark(dark)
+                        },
                     )
                 }
-
-                // Light/dark previews sit right under contrast, before the
-                // per-surface/thumbnail/font sections.
-                ThemeComponentPreview(
-                    primary = primary,
-                    secondary = secondary,
-                    tertiary = tertiary,
-                    background = background,
-                    style = style,
-                    contrast = contrast,
-                    surfaceStyles = surfaceStyles,
-                    previewDark = previewDark,
-                    onSelectPreview = { dark ->
-                        previewDark = dark
-                        DraftThemePreview.setPreviewDark(dark)
-                    },
-                )
             }
-        } else {
+        }
+
+        if (tab != 0) {
             Text(
                 text = stringResource(R.string.settings_theme_editor_per_surface_overrides_slots_left_empty_use_the_palette_schem),
                 style = MaterialTheme.typography.bodySmall,
