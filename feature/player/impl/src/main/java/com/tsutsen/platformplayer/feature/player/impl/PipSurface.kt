@@ -16,4 +16,7 @@ object PipSurface {
 
     /** Set by the host activity to enter system PiP (PiP entry is owned by the app). */
     var enterPip: (() -> Unit)? = null
+
+    /** Set by the host activity: close the PiP window from inside it. */
+    var closePip: (() -> Unit)? = null
 }

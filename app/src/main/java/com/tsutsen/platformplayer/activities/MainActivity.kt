@@ -55,6 +55,7 @@ import com.tsutsen.platformplayer.core.designsystem.layout.bluejayNavItems
 import com.tsutsen.platformplayer.core.designsystem.layout.rememberAppLayoutConfig
 import com.tsutsen.platformplayer.core.navigation.NavDestination
 import com.tsutsen.platformplayer.core.navigation.Navigator
+import com.tsutsen.platformplayer.core.data.repository.impl.DemoPlayback
 import com.tsutsen.platformplayer.feature.player.impl.PipSurface
 import com.tsutsen.platformplayer.feature.player.impl.PlayerView
 import com.tsutsen.platformplayer.feature.player.impl.SystemControls
@@ -445,6 +446,10 @@ class MainActivity :
     /** Clear a PiP UI state that outlived its window (e.g. after a PiP close). */
     private fun maybeClearStuckPip() {
         if (isFinishing || isDestroyed) return
+        // Never clear during a real PiP session: the window has not resized
+        // yet on entry, so a size check would briefly look fullscreen and
+        // swap the video-only PiP UI back to the whole app (unresponsive).
+        if (isInPictureInPictureMode) return
         if (!pipActive.value || windowIsPipSized()) return
         pipLog("clearing stuck pip state (window is fullscreen-sized)")
         pipActive.value = false
@@ -566,6 +571,7 @@ class MainActivity :
         // but the swap relaunch can destroy us without a normal stop cycle.
         CompanionNavBus.finishCompanionActivity()
         PipSurface.surfaceView.value = null
+        PipSurface.closePip = null
         pip.close()
         super.onDestroy()
     }
@@ -621,6 +627,12 @@ class MainActivity :
         PipSurface.enterPip = {
             enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().build())
         }
+        PipSurface.closePip = {
+            pipLog("closing PiP from the in-window control")
+            pipAutoEnterAllowed.value = false
+            pipActive.value = false
+            runCatching { finishAndRemoveTask() }
+        }
         pip.addOnPictureInPictureEventListener(
             ContextCompat.getMainExecutor(this),
             object : PictureInPictureDelegate.OnPictureInPictureEventListener {
@@ -638,7 +650,15 @@ class MainActivity :
         // library pushes params on every call, and playerState ticks 10/s.
         lifecycleScope.launch {
             kotlinx.coroutines.flow.combine(
-                playerRepository.playerState.map { it.isPlaying && it.currentVideo != null },
+                playerRepository.playerState.map {
+                    // Demo "videos" are stills and their PiP window is a
+                    // platform problem on some devices; don't auto-enter for
+                    // them. Real videos keep auto-PiP, and the explicit
+                    // double-tap gesture can still enter PiP.
+                    it.isPlaying &&
+                        it.currentVideo != null &&
+                        it.currentVideo?.url?.startsWith(DemoPlayback.URL_PREFIX) != true
+                },
                 pipAutoEnterAllowed,
             ) { playing, allowed -> playing && allowed }
                 .distinctUntilChanged()
