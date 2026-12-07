@@ -16,12 +16,10 @@ object DemoPlayback {
     const val URL_PREFIX = "demo://video/"
     const val SOURCE_ID = "demo"
 
-    /** Per-item image duration for the demo slideshow playback (Media3 image playback). */
-    const val IMAGE_DURATION_MS = 5_000L
-    const val IMAGE_COUNT = 6
-    const val TOTAL_DURATION_MS = IMAGE_DURATION_MS * IMAGE_COUNT
+    /** Number of bundled demo images (demo_1..demo_N in core/ui drawable-nodpi). */
+    const val IMAGE_COUNT = 18
 
-    // Base artwork titles (demo_1.jpg .. demo_6.jpg in core/ui drawable-nodpi).
+    // Base artwork titles, one per bundled demo image.
     val TITLES =
         listOf(
             "Van Gogh — Self-portrait study",
@@ -30,6 +28,18 @@ object DemoPlayback {
             "The Biglin Brothers Turning the Stake",
             "Twilight in the Wilderness",
             "Winter Trees Reflected in a Pond",
+            "The Great Wave off Kanagawa",
+            "Mona Lisa",
+            "Girl with a Pearl Earring",
+            "The Starry Night",
+            "The Hay Wain",
+            "Wanderer above the Sea of Fog",
+            "The Kiss",
+            "A Sunday on La Grande Jatte",
+            "The Scream",
+            "Whistler's Mother",
+            "The Birth of Venus",
+            "Impression, Sunrise",
         )
     private val SUFFIXES =
         listOf(

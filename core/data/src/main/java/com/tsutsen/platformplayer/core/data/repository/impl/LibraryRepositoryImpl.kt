@@ -1,7 +1,9 @@
 package com.tsutsen.platformplayer.core.data.repository.impl
 
+import android.content.Context
 import com.tsutsen.platformplayer.core.data.repository.DownloadsRepository
 import com.tsutsen.platformplayer.core.data.repository.LibraryRepository
+import com.tsutsen.platformplayer.core.data.repository.SettingsRepository
 import com.tsutsen.platformplayer.core.database.dao.HistoryDao
 import com.tsutsen.platformplayer.core.database.dao.PlaylistDao
 import com.tsutsen.platformplayer.core.database.dao.PlaylistStatsEntity
@@ -20,12 +22,17 @@ import com.tsutsen.platformplayer.core.model.PlaylistStats
 import com.tsutsen.platformplayer.core.model.SavedVideoType
 import com.tsutsen.platformplayer.core.model.VideoCard
 import com.tsutsen.platformplayer.core.model.WatchState
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -54,8 +61,19 @@ class LibraryRepositoryImpl
         private val playlistDao: PlaylistDao,
         private val historyDao: HistoryDao,
         private val downloadsRepository: DownloadsRepository,
+        @ApplicationContext private val context: Context,
+        private val settingsRepository: SettingsRepository,
     ) : LibraryRepository {
         private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /** Live demo-mode flag: sections and playlists swap without a reload. */
+        private val demoMode =
+            settingsRepository.preferences
+                .map { it.other.demoMode }
+                .distinctUntilChanged()
+
+        /** Writes in demo mode must never touch the real account's rows. */
+        private fun isDemoMode(): Boolean = settingsRepository.preferences.value.other.demoMode
 
         private val _sections = MutableStateFlow<List<LibrarySection>>(emptyList())
         override val sections: StateFlow<List<LibrarySection>> = _sections.asStateFlow()
@@ -97,56 +115,91 @@ class LibraryRepositoryImpl
                     )
                 }
             repositoryScope.launch {
-                combinedFlow.collect { _sections.value = it }
+                combine(combinedFlow, demoMode) { real, demo ->
+                    if (demo) DemoLibrary.sections(context) else real
+                }.collect { _sections.value = it }
             }
             // observeAllWithCounts() is already ORDER BY updatedAt DESC, so
             // the picker's recency sort comes for free.
             repositoryScope.launch {
-                playlistDao.observeAllWithCounts().collect { list ->
-                    _playlists.value = list.map {
-                        PlaylistOption(
-                            id = it.id,
-                            name = it.name,
-                            lastAddedAt = it.updatedAt,
-                        )
+                combine(playlistDao.observeAllWithCounts(), demoMode) { list, demo ->
+                    if (demo) {
+                        DemoLibrary.playlists()
+                    } else {
+                        list.map {
+                            PlaylistOption(
+                                id = it.id,
+                                name = it.name,
+                                lastAddedAt = it.updatedAt,
+                            )
+                        }
                     }
-                }
+                }.collect { _playlists.value = it }
             }
         }
 
+        @OptIn(ExperimentalCoroutinesApi::class)
         override fun observeSavedTypes(url: String): Flow<Set<SavedVideoType>> =
-            savedVideoDao.observeTypes(url).map { types -> types.toSet() }
-
-        override fun observePlaylistsContaining(url: String): Flow<Set<Long>> =
-            playlistDao.observePlaylistIdsForVideo(url).map { ids -> ids.toSet() }
-
-        override fun observeSectionItems(sectionId: String): Flow<List<Card>> =
-            when (sectionId) {
-                LibraryRepository.WATCH_LATER_ID -> savedVideoDao.observeByType(SavedVideoType.WATCH_LATER).map { list -> list.map { it.toVideoCard() } }
-                LibraryRepository.LIKED_ID -> savedVideoDao.observeByType(SavedVideoType.LIKED).map { list -> list.map { it.toVideoCard() } }
-                LibraryRepository.DISLIKED_ID -> savedVideoDao.observeByType(SavedVideoType.DISLIKED).map { list -> list.map { it.toVideoCard() } }
-                LibraryRepository.FAVOURITE_ID -> savedVideoDao.observeByType(SavedVideoType.FAVOURITE).map { list -> list.map { it.toVideoCard() } }
-                LibraryRepository.HISTORY_ID -> historyDao.observeAll().map { list -> list.map { it.toVideoCard() } }
-                LibraryRepository.DOWNLOADS_ID -> downloadsRepository.downloads.map { list -> list.map { it.toVideoCard() } }
-                LibraryRepository.PLAYLISTS_ID -> playlistDao.observeAllWithCounts().map { list -> list.map { it.toPlaylistCard() } }
-                else -> MutableStateFlow<List<Card>>(emptyList())
+            demoMode.flatMapLatest { demo ->
+                if (demo) {
+                    // Demo mode never reflects the real account's saves.
+                    flowOf(emptySet())
+                } else {
+                    savedVideoDao.observeTypes(url).map { types -> types.toSet() }
+                }
             }
 
+        @OptIn(ExperimentalCoroutinesApi::class)
+        override fun observePlaylistsContaining(url: String): Flow<Set<Long>> =
+            demoMode.flatMapLatest { demo ->
+                if (demo) {
+                    flowOf(emptySet())
+                } else {
+                    playlistDao.observePlaylistIdsForVideo(url).map { ids -> ids.toSet() }
+                }
+            }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        override fun observeSectionItems(sectionId: String): Flow<List<Card>> =
+            demoMode.flatMapLatest { demo ->
+                if (demo) {
+                    flowOf(DemoLibrary.items(context, sectionId))
+                } else {
+                    when (sectionId) {
+                        LibraryRepository.WATCH_LATER_ID -> savedVideoDao.observeByType(SavedVideoType.WATCH_LATER).map { list -> list.map { it.toVideoCard() } }
+                        LibraryRepository.LIKED_ID -> savedVideoDao.observeByType(SavedVideoType.LIKED).map { list -> list.map { it.toVideoCard() } }
+                        LibraryRepository.DISLIKED_ID -> savedVideoDao.observeByType(SavedVideoType.DISLIKED).map { list -> list.map { it.toVideoCard() } }
+                        LibraryRepository.FAVOURITE_ID -> savedVideoDao.observeByType(SavedVideoType.FAVOURITE).map { list -> list.map { it.toVideoCard() } }
+                        LibraryRepository.HISTORY_ID -> historyDao.observeAll().map { list -> list.map { it.toVideoCard() } }
+                        LibraryRepository.DOWNLOADS_ID -> downloadsRepository.downloads.map { list -> list.map { it.toVideoCard() } }
+                        LibraryRepository.PLAYLISTS_ID -> playlistDao.observeAllWithCounts().map { list -> list.map { it.toPlaylistCard() } }
+                        else -> flowOf(emptyList())
+                    }
+                }
+            }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
         override fun observeLocalPlaylist(playlistId: Long): Flow<Pair<PlaylistInfo, List<Card>>?> =
-            combine(
-                playlistDao.observeById(playlistId),
-                playlistDao.observeVideos(playlistId),
-            ) { entity, videos ->
-                val cards: List<Card> = videos.map { it.toVideoCard() }
-                entity?.let {
-                    PlaylistInfo(
-                        url = "playlist:$playlistId",
-                        name = it.name,
-                        thumbnail = it.thumbnailUrl,
-                        // Real row count — the stored counter drifted on the
-                        // old videoOrder-collision path.
-                        videoCount = cards.size,
-                    ) to cards
+            demoMode.flatMapLatest { demo ->
+                if (demo) {
+                    flowOf(DemoLibrary.playlist(context, playlistId))
+                } else {
+                    combine(
+                        playlistDao.observeById(playlistId),
+                        playlistDao.observeVideos(playlistId),
+                    ) { entity, videos ->
+                        val cards: List<Card> = videos.map { it.toVideoCard() }
+                        entity?.let {
+                            PlaylistInfo(
+                                url = "playlist:$playlistId",
+                                name = it.name,
+                                thumbnail = it.thumbnailUrl,
+                                // Real row count — the stored counter drifted on the
+                                // old videoOrder-collision path.
+                                videoCount = cards.size,
+                            ) to cards
+                        }
+                    }
                 }
             }
 
@@ -168,6 +221,7 @@ class LibraryRepositoryImpl
             type: SavedVideoType,
             video: VideoCard,
         ) {
+            if (isDemoMode()) return
             savedVideoDao.upsert(
                 SavedVideoEntity(
                     contentUrl = video.url,
@@ -187,14 +241,16 @@ class LibraryRepositoryImpl
             contentUrl: String,
             durationMs: Long,
         ) {
+            if (isDemoMode()) return
             savedVideoDao.backfillDuration(contentUrl, durationMs)
             playlistDao.backfillDuration(contentUrl, durationMs)
         }
 
         override suspend fun removeWatched(
             type: SavedVideoType,
-        ): Int =
-            withContext(Dispatchers.IO) {
+        ): Int {
+            if (isDemoMode()) return 0
+            return withContext(Dispatchers.IO) {
                 val saved = savedVideoDao.observeByType(type).first()
                 val historyByContentUrl = historyDao.observeAll().first().associateBy { it.contentUrl }
                 saved
@@ -208,15 +264,18 @@ class LibraryRepositoryImpl
                     .onEach { savedVideoDao.deleteByType(it.contentUrl, type) }
                     .size
             }
+        }
 
         override suspend fun removeSavedVideo(
             type: SavedVideoType,
             url: String,
         ) {
+            if (isDemoMode()) return
             savedVideoDao.deleteByType(url, type)
         }
 
         override suspend fun deleteFromHistory(url: String) {
+            if (isDemoMode()) return
             historyDao.deleteByUrl(url)
         }
 
@@ -224,6 +283,7 @@ class LibraryRepositoryImpl
             name: String,
             description: String?,
         ): Long {
+            if (isDemoMode()) return -1
             val entity =
                 PlaylistEntity(
                     name = name,
@@ -237,8 +297,9 @@ class LibraryRepositoryImpl
             name: String,
             videos: List<VideoCard>,
             thumbnailUrl: String?,
-        ): Long =
-            withContext(Dispatchers.IO) {
+        ): Long {
+            if (isDemoMode()) return -1
+            return withContext(Dispatchers.IO) {
                 val existing = playlistDao.getByName(name)
                 val playlistId =
                     existing?.id
@@ -289,11 +350,13 @@ class LibraryRepositoryImpl
                 }
                 playlistId
             }
+        }
 
         override suspend fun addVideoToPlaylist(
             playlistId: Long,
             video: VideoCard,
         ) {
+            if (isDemoMode()) return
             // Already in the playlist: no-op. Duplicate rows used to crash
             // the playlist grid (duplicate lazy keys); the unique index +
             // IGNORE conflict strategy are the backstop for this guard.
@@ -323,15 +386,25 @@ class LibraryRepositoryImpl
             }
         }
 
+        @OptIn(ExperimentalCoroutinesApi::class)
         override fun observePlaylistStats(playlistId: Long): Flow<PlaylistStats> =
-            playlistDao.observePlaylistStats(playlistId).map { it.toStats() }
-
-        override suspend fun getFirstVideoUrl(playlistId: Long): String? =
-            withContext(Dispatchers.IO) {
-                playlistDao.firstVideoUrl(playlistId)
+            demoMode.flatMapLatest { demo ->
+                if (demo) {
+                    flowOf(DemoLibrary.playlistStats(context, playlistId))
+                } else {
+                    playlistDao.observePlaylistStats(playlistId).map { it.toStats() }
+                }
             }
 
+        override suspend fun getFirstVideoUrl(playlistId: Long): String? {
+            if (isDemoMode()) return DemoLibrary.firstVideoUrl(context, playlistId)
+            return withContext(Dispatchers.IO) {
+                playlistDao.firstVideoUrl(playlistId)
+            }
+        }
+
         override suspend fun deletePlaylist(playlistId: Long) {
+            if (isDemoMode()) return
             withContext(Dispatchers.IO) {
                 playlistDao.deleteById(playlistId)
             }
@@ -347,6 +420,7 @@ class LibraryRepositoryImpl
             playlistId: Long,
             url: String,
         ) {
+            if (isDemoMode()) return
             val video = playlistDao.getVideoInPlaylist(playlistId, url)
             if (video != null) {
                 playlistDao.deleteVideo(video)

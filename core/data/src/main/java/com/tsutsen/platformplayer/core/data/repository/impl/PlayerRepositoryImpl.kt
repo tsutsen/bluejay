@@ -602,12 +602,13 @@ class PlayerRepositoryImpl(
     }
 
     /**
-     * Demo-mode playback: a `demo://video/...` url plays the 6 bundled demo
-     * images (core/ui drawable-nodpi demo_1..6) as a Media3 image playlist,
-     * 5 s per image, looping ([Player.REPEAT_MODE_ALL]). Titles/channels
-     * derive from the same [DemoPlayback] mapping the feed cards use, so the
-     * player shows the title the tapped card had. No network, no resolution
-     * step, no history persistence (guarded in the history persister).
+     * Demo-mode playback: a `demo://video/...` url plays the card's own
+     * thumbnail (one bundled image from core/ui drawable-nodpi) as a Media3
+     * image item for the duration the feed advertised, looping
+     * ([Player.REPEAT_MODE_ALL]). Titles/channels derive from the same
+     * [DemoPlayback] mapping the feed cards use, so the player shows the
+     * title and artwork the tapped card had. No network, no resolution step,
+     * no history persistence (guarded in the history persister).
      */
     private suspend fun playDemoImages(
         videoId: String,
@@ -623,10 +624,12 @@ class PlayerRepositoryImpl(
         }
         val (page, index) = parsed
         val seed = DemoPlayback.seedFor(page, index)
-        val resolvedThumbnail =
-            initial?.thumbnailUrl ?: demoResourceUri(DemoPlayback.thumbnailResName(seed))
+        val imageUri =
+            initial?.thumbnailUrl?.takeIf { it.isNotBlank() }
+                ?: demoResourceUri(DemoPlayback.thumbnailResName(seed))
+        val durationMs = initial?.durationMs?.takeIf { it > 0L } ?: DemoPlayback.durationMs(seed)
         val item =
-            initial?.copy(durationMs = DemoPlayback.TOTAL_DURATION_MS)
+            initial?.copy(durationMs = durationMs, thumbnailUrl = imageUri)
                 ?: com.tsutsen.platformplayer.core.model.ContentItem(
                     id = "demo-$page-$index",
                     url = videoId,
@@ -638,10 +641,10 @@ class PlayerRepositoryImpl(
                             url = DemoPlayback.channelUrl(seed),
                             thumbnailUrl = null,
                         ),
-                    thumbnailUrl = resolvedThumbnail,
+                    thumbnailUrl = imageUri,
                     contentType = com.tsutsen.platformplayer.core.model.ContentType.VIDEO,
                     publishedAt = DemoPlayback.publishedAt(seed),
-                    durationMs = DemoPlayback.TOTAL_DURATION_MS,
+                    durationMs = durationMs,
                     description = "Demo mode content — no network fetch",
                 )
 
@@ -651,7 +654,8 @@ class PlayerRepositoryImpl(
             return
         }
 
-        // Slideshow duration (6 x 5 s) — the persister sees a sane total.
+        // One image per demo card: the card's own thumbnail, for the
+        // duration the feed advertised. The persister sees a sane total.
         _playerState.update {
             it.copy(
                 isLoading = false,
@@ -659,7 +663,7 @@ class PlayerRepositoryImpl(
                 isCompleted = false,
                 error = null,
                 currentVideo = item,
-                durationMs = DemoPlayback.TOTAL_DURATION_MS,
+                durationMs = durationMs,
                 currentPositionMs = 0L,
                 videoQualities = emptyList(),
                 audioTracks = emptyList(),
@@ -675,24 +679,19 @@ class PlayerRepositoryImpl(
                     _playerState.update { it.copy(isLoading = false, error = "Failed to create player") }
                     return@withContext
                 }
-            val mediaItems =
-                (1..DemoPlayback.IMAGE_COUNT).mapNotNull { n ->
-                    val uri = demoResourceUri("demo_$n")
-                    if (uri.isEmpty()) {
-                        null
-                    } else {
-                        MediaItem
-                            .Builder()
-                            .setUri(Uri.parse(uri))
-                            .setImageDurationMs(DemoPlayback.IMAGE_DURATION_MS)
-                            .build()
-                    }
-                }
-            if (mediaItems.isEmpty()) {
-                Log.e(TAG, "Demo play: no demo images found")
-                _playerState.update { it.copy(isLoading = false, error = "Demo images unavailable") }
+            if (imageUri.isEmpty()) {
+                Log.e(TAG, "Demo play: thumbnail image unavailable")
+                _playerState.update { it.copy(isLoading = false, error = "Demo image unavailable") }
                 return@withContext
             }
+            val mediaItems =
+                listOf(
+                    MediaItem
+                        .Builder()
+                        .setUri(Uri.parse(imageUri))
+                        .setImageDurationMs(durationMs)
+                        .build(),
+                )
             player.setMediaItems(mediaItems)
             // Loop the slideshow until another video is played.
             player.repeatMode = Player.REPEAT_MODE_ALL
@@ -700,7 +699,7 @@ class PlayerRepositoryImpl(
             player.playWhenReady = true
             // Media notification / lock-screen controls for the demo item.
             sessionManager.startServiceAndConnectController()
-            Log.i(TAG, "Demo slideshow started (${mediaItems.size} images)")
+            Log.i(TAG, "Demo image started ($imageUri, ${durationMs}ms)")
         }
     }
 
