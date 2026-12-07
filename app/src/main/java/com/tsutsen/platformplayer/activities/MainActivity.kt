@@ -62,6 +62,7 @@ import com.tsutsen.platformplayer.states.StateApp
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -115,6 +116,22 @@ class MainActivity :
 
     /** System picture-in-picture active (video-only window). */
     internal val pipActive = MutableStateFlow(false)
+
+    /**
+     * Gates the delegate's auto-enter. Set false when the user closes or
+     * expands PiP so the system transition cannot immediately bounce us back
+     * into a PiP window; a full-screen resume re-arms it.
+     */
+    private val pipAutoEnterAllowed = MutableStateFlow(true)
+
+    /**
+     * Auto-enter suppression. Set when a PiP window is dismissed/expanded:
+     * the Jetpack delegate is still enabled for one frame, and the system
+     * can otherwise bounce straight back into PiP (an empty window with the
+     * task pinned) while the activity is being torn down. Re-enabled on the
+     * next full-screen resume.
+     */
+    private val pipAutoEnterAllowed = MutableStateFlow(true)
 
     private var companionPresentation: CompanionPresentation? = null
     private val resultLauncher =
@@ -429,6 +446,9 @@ class MainActivity :
             pipActive.value = false
             ensureCompanion()
         }
+        if (!isInPictureInPictureMode) {
+            pipAutoEnterAllowed.value = true
+        }
     }
 
     /** True while our window is the small PiP window (vs a full app window). */
@@ -468,9 +488,16 @@ class MainActivity :
         super.onPictureInPictureModeChanged(isInPipMode, newConfig)
         pipLog("modeChanged($isInPipMode)")
         pipActive.value = isInPipMode
-        if (!isInPipMode) {
-            // PiP closed: pause so the video doesn't keep playing after
-            // its window is gone.
+        if (isInPipMode) {
+            pipAutoEnterAllowed.value = true
+        } else {
+            // PiP dismissed (or expanded): disable auto-enter before the
+            // pause lands. Otherwise the delegate can re-enter an empty PiP
+            // window as the activity leaves the foreground, leaving the task
+            // pinned with no way back.
+            pipAutoEnterAllowed.value = false
+            pip.setEnabled(false)
+            // Pause so the video doesn't keep playing after its window is gone.
             if (playerRepository.playerState.value.isPlaying) {
                 lifecycleScope.launch { playerRepository.pause() }
             }
@@ -577,8 +604,10 @@ class MainActivity :
         // actually playing locally. distinctUntilChanged matters — the
         // library pushes params on every call, and playerState ticks 10/s.
         lifecycleScope.launch {
-            playerRepository.playerState
-                .map { it.isPlaying && it.currentVideo != null }
+            kotlinx.coroutines.flow.combine(
+                playerRepository.playerState.map { it.isPlaying && it.currentVideo != null },
+                pipAutoEnterAllowed,
+            ) { playing, allowed -> playing && allowed }
                 .distinctUntilChanged()
                 .collect { pip.setEnabled(it) }
         }
