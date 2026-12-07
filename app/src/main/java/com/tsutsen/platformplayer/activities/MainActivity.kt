@@ -119,17 +119,9 @@ class MainActivity :
 
     /**
      * Gates the delegate's auto-enter. Set false when the user closes or
-     * expands PiP so the system transition cannot immediately bounce us back
-     * into a PiP window; a full-screen resume re-arms it.
-     */
-    private val pipAutoEnterAllowed = MutableStateFlow(true)
-
-    /**
-     * Auto-enter suppression. Set when a PiP window is dismissed/expanded:
-     * the Jetpack delegate is still enabled for one frame, and the system
-     * can otherwise bounce straight back into PiP (an empty window with the
-     * task pinned) while the activity is being torn down. Re-enabled on the
-     * next full-screen resume.
+     * expands PiP: the delegate can otherwise bounce straight back into an
+     * empty PiP window (task left pinned) while the activity stops. A
+     * full-screen resume re-arms it.
      */
     private val pipAutoEnterAllowed = MutableStateFlow(true)
 
