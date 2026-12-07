@@ -430,17 +430,26 @@ class MainActivity :
     override fun onResume() {
         super.onResume()
         pipLog("onResume")
-        // Self-heal: if modeChanged(false) was dropped and pipActive stuck
-        // true, a fullscreen-sized window proves we're out of PiP — trust
-        // the window, clear the state, no relaunch.
-        if (pipActive.value && !windowIsPipSized()) {
-            pipLog("clearing stuck pip state (window is fullscreen-sized)")
-            pipActive.value = false
-            ensureCompanion()
-        }
+        // Self-heal: modeChanged(false) can be dropped, and onResume can
+        // fire while a PiP window is still expanding. A fullscreen-sized
+        // window proves we're out of PiP — trust the window. Delayed passes
+        // catch the end of the expansion when the first check is too early.
+        maybeClearStuckPip()
+        mainHandler.postDelayed({ maybeClearStuckPip() }, 350)
+        mainHandler.postDelayed({ maybeClearStuckPip() }, 1_200)
         if (!isInPictureInPictureMode) {
             pipAutoEnterAllowed.value = true
         }
+    }
+
+    /** Clear a PiP UI state that outlived its window (e.g. after a PiP close). */
+    private fun maybeClearStuckPip() {
+        if (isFinishing || isDestroyed) return
+        if (!pipActive.value || windowIsPipSized()) return
+        pipLog("clearing stuck pip state (window is fullscreen-sized)")
+        pipActive.value = false
+        pipAutoEnterAllowed.value = true
+        ensureCompanion()
     }
 
     /** True while our window is the small PiP window (vs a full app window). */
