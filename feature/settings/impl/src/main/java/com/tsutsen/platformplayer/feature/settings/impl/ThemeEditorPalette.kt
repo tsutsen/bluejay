@@ -47,7 +47,6 @@ import com.tsutsen.platformplayer.core.designsystem.icon.DefaultIconWeight
 import com.tsutsen.platformplayer.core.designsystem.icon.bundledIconPacks
 import com.tsutsen.platformplayer.core.designsystem.icon.iconPackFor
 import com.tsutsen.platformplayer.core.designsystem.icon.Icon
-import com.tsutsen.platformplayer.core.designsystem.icon.LocalIconPack
 import com.tsutsen.platformplayer.core.designsystem.icon.MaxIconWeight
 import com.tsutsen.platformplayer.core.designsystem.icon.MinIconWeight
 import androidx.compose.material3.MaterialTheme
