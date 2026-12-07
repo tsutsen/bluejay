@@ -30,6 +30,7 @@ to the Material Symbols rendering, so the app never loses an icon.
 
 ## Regenerating the SVG packs
 
-The generator lives outside the repo (it needs the upstream SVG checkouts). The
-generated artifact is `PackData.kt`; keep the source links and licenses above
-when adding or refreshing a pack.
+`scripts/gen_icon_packs.py` rewrites
+`core/designsystem/.../icon/PackData.kt`. It needs local checkouts of the three
+repositories; the header explains the layout. Keep the source links and
+licenses above in sync when adding or refreshing a pack.
