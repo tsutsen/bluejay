@@ -379,7 +379,11 @@ internal fun ContinueCard(
         val discardPressed by discardSource.collectIsPressedAsState()
         val playContainer by
             animateColorAsState(
-                targetValue = if (playPressed) scheme.primary else scheme.surface,
+                // Match the companion control row's stopped play button:
+                // an accent container paired with onPrimaryContainer. Using
+                // `surface` here left the onPrimaryContainer glyph dark on a
+                // dark surface in several themes.
+                targetValue = if (playPressed) scheme.primary else scheme.primaryContainer,
                 animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                 label = "continue-play-container",
             )
