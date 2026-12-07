@@ -14,8 +14,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -52,6 +56,12 @@ import com.tsutsen.platformplayer.core.designsystem.R
  * kept for the next pack that supports it.
  */
 interface IconPack {
+    /** Stable id stored on the theme; null/reserved ids fall back to Material. */
+    val id: String
+
+    /** Name shown in the theme editor's icon-pack picker. */
+    val displayName: String
+
     /** Whether the pack can render [LocalIconWeight]. */
     val supportsWeight: Boolean
 
@@ -99,6 +109,8 @@ fun Icon(
  * `Filled.`/`Default.` → 1), so selected/unselected icons keep their look.
  */
 internal object MaterialSymbolIconPack : IconPack {
+    override val id: String = "material_symbols"
+    override val displayName: String = "Material Symbols"
     override val supportsWeight: Boolean = true
 
     @Composable
@@ -226,3 +238,100 @@ private fun symbolGlyphFor(vectorName: String): Glyph? {
     val entry = symbolGlyphs[vectorName] ?: symbolGlyphs[vectorName.substringAfterLast('.')]
     return entry?.let { Glyph(String(Character.toChars(it.codepoint)), it.fill) }
 }
+
+
+/**
+ * An SVG-derived stroke icon pack (Lucide, Phosphor, Iconoir).
+ *
+ * The theme's icon weight scales each path's stroke width relative to its
+ * stock weight: 100 → 0.6×, 400 → 1.0×, 700 → 1.5×. Fills (in a few icons)
+ * are kept as fills. Icons the pack lacks fall back to Material Symbols.
+ */
+internal class StrokeIconPack(
+    override val id: String,
+    override val displayName: String,
+    private val data: PackData,
+) : IconPack {
+    override val supportsWeight: Boolean = true
+
+    private val cache = HashMap<Pair<Int, String>, ImageVector>()
+
+    @Composable
+    override fun Icon(
+        imageVector: ImageVector,
+        contentDescription: String?,
+        modifier: Modifier,
+        tint: Color,
+    ) {
+        val base = imageVector.name.substringAfterLast('.')
+        val paths = data.icons[base] ?: data.icons[imageVector.name]
+        if (paths == null) {
+            MaterialSymbolIconPack.Icon(imageVector, contentDescription, modifier, tint)
+            return
+        }
+        val weight = LocalIconWeight.current.coerceIn(MinIconWeight, MaxIconWeight)
+        val vector =
+            remember(base, weight) {
+                cache.getOrPut(weight to base) {
+                    buildStrokeVector(imageVector, paths, data, strokeScale(weight))
+                }
+            }
+        MaterialIcon(vector, contentDescription, modifier, tint)
+    }
+}
+
+/** 100..700 to a stroke multiplier around the pack's stock width (400 = 1×). */
+private fun strokeScale(weight: Int): Float =
+    if (weight <= DefaultIconWeight) {
+        0.6f + (weight - MinIconWeight) / (DefaultIconWeight - MinIconWeight).toFloat() * 0.4f
+    } else {
+        1f + (weight - DefaultIconWeight) / (MaxIconWeight - DefaultIconWeight).toFloat() * 0.5f
+    }
+
+private fun buildStrokeVector(
+    source: ImageVector,
+    paths: List<PackPath>,
+    data: PackData,
+    scale: Float,
+): ImageVector {
+    val builder =
+        ImageVector.Builder(
+            name = "Pack.${source.name}",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = data.viewport,
+            viewportHeight = data.viewport,
+            autoMirror = source.autoMirror,
+        )
+    for (path in paths) {
+        val nodes = runCatching { PathParser().parsePathString(path.data).toNodes() }.getOrNull() ?: continue
+        builder.addPath(
+            pathData = nodes,
+            fill = if (path.fill) SolidColor(Color.Black) else null,
+            fillAlpha = 1f,
+            stroke = if (path.stroke) SolidColor(Color.Black) else null,
+            strokeAlpha = 1f,
+            strokeLineWidth = if (path.stroke) {
+                (if (path.strokeWidth > 0f) path.strokeWidth else data.defaultStroke) * scale
+            } else {
+                0f
+            },
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        )
+    }
+    return builder.build()
+}
+
+/** Packs offered in the theme editor, in display order. */
+val bundledIconPacks: List<IconPack> =
+    listOf(
+        MaterialSymbolIconPack,
+        StrokeIconPack("lucide", "Lucide", LucidePackData),
+        StrokeIconPack("phosphor", "Phosphor", PhosphorPackData),
+        StrokeIconPack("iconoir", "Iconoir", IconoirPackData),
+    )
+
+/** Resolve a stored theme pack id; unknown/null falls back to Material. */
+fun iconPackFor(id: String?): IconPack =
+    bundledIconPacks.firstOrNull { it.id == id } ?: MaterialSymbolIconPack

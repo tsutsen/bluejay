@@ -55,6 +55,10 @@ object DraftThemePreview {
     var iconWeight by mutableStateOf<Int?>(null)
         private set
 
+    /** Draft icon pack id while the editor is open. */
+    var iconPack by mutableStateOf<String?>(null)
+        private set
+
     /** Editor activates + pushes a snapshot; called on every draft change. */
     fun update(
         light: ColorScheme?,
@@ -63,6 +67,7 @@ object DraftThemePreview {
         uiRounding: Int? = null,
         dynamicColor: Boolean? = null,
         iconWeight: Int? = null,
+        iconPack: String? = null,
     ) {
         this.light = light
         this.dark = dark
@@ -70,6 +75,7 @@ object DraftThemePreview {
         this.uiRounding = uiRounding
         this.dynamicColor = dynamicColor
         this.iconWeight = iconWeight
+        this.iconPack = iconPack
         active = true
     }
 
@@ -88,5 +94,6 @@ object DraftThemePreview {
         uiRounding = null
         dynamicColor = null
         iconWeight = null
+        iconPack = null
     }
 }

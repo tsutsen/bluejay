@@ -50,6 +50,11 @@ data class CustomTheme(
      * packs that cannot render a weight ignore it, but the value is kept.
      */
     val iconWeight: Int? = null,
+    /**
+     * Bundled icon pack id (Material Symbols by default; `lucide`,
+     * `phosphor`, `iconoir` are bundled). Null/unknown = Material Symbols.
+     */
+    val iconPack: String? = null,
     /** Material You wallpaper colors; null = inherit the app default. */
     val dynamicColor: Boolean? = null,
 )

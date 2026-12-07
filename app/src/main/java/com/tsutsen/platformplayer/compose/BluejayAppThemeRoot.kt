@@ -17,7 +17,9 @@ import com.tsutsen.platformplayer.core.datastore.model.ThemeThumbnails
 import com.tsutsen.platformplayer.core.datastore.model.resolve
 import com.tsutsen.platformplayer.core.datastore.model.resolveFonts
 import com.tsutsen.platformplayer.core.designsystem.icon.DefaultIconWeight
+import com.tsutsen.platformplayer.core.designsystem.icon.LocalIconPack
 import com.tsutsen.platformplayer.core.designsystem.icon.LocalIconWeight
+import com.tsutsen.platformplayer.core.designsystem.icon.iconPackFor
 import com.tsutsen.platformplayer.core.designsystem.theme.BluejayTheme
 import com.tsutsen.platformplayer.core.designsystem.theme.ThemeEngine
 import com.tsutsen.platformplayer.core.ui.LocalThumbnailContrast
@@ -116,6 +118,9 @@ fun BluejayAppThemeRoot(
     val themeIconWeight = activeTheme?.iconWeight ?: DefaultIconWeight
     val effectiveIconWeight =
         if (previewActive) DraftThemePreview.iconWeight ?: themeIconWeight else themeIconWeight
+    val themeIconPack = activeTheme?.iconPack
+    val effectiveIconPack =
+        if (previewActive) DraftThemePreview.iconPack ?: themeIconPack else themeIconPack
     val effectiveDynamicColor =
         if (previewActive) {
             DraftThemePreview.dynamicColor ?: themeDynamicColor
@@ -151,6 +156,7 @@ fun BluejayAppThemeRoot(
     val thumbnails = activeTheme?.thumbnails ?: ThemeThumbnails()
 
     CompositionLocalProvider(
+        LocalIconPack provides iconPackFor(effectiveIconPack),
         LocalIconWeight provides effectiveIconWeight,
         // The tint color is normalized opaque: how much mixes in is the
         // strength pref, not whatever alpha an old picker baked in.

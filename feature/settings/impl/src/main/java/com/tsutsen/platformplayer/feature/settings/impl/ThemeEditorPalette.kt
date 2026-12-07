@@ -44,6 +44,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.tsutsen.platformplayer.core.designsystem.icon.DefaultIconWeight
+import com.tsutsen.platformplayer.core.designsystem.icon.bundledIconPacks
+import com.tsutsen.platformplayer.core.designsystem.icon.iconPackFor
 import com.tsutsen.platformplayer.core.designsystem.icon.Icon
 import com.tsutsen.platformplayer.core.designsystem.icon.LocalIconPack
 import com.tsutsen.platformplayer.core.designsystem.icon.MaxIconWeight
@@ -169,6 +171,8 @@ internal fun ThemeEditor(
     var iconWeight by remember(initial) {
         mutableStateOf(initial?.iconWeight ?: DefaultIconWeight)
     }
+    var iconPack by remember(initial) { mutableStateOf(initial?.iconPack) }
+    var iconPackDialog by remember { mutableStateOf(false) }
     var dynamicColor by remember(initial) {
         mutableStateOf(initial?.dynamicColor ?: defaultDynamicColor)
     }
@@ -249,7 +253,7 @@ internal fun ThemeEditor(
     DisposableEffect(Unit) {
         onDispose { DraftThemePreview.clear() }
     }
-    LaunchedEffect(draftSchemes, bodyFont, headingFont, smallFont, uiRounding, iconWeight, dynamicColor) {
+    LaunchedEffect(draftSchemes, bodyFont, headingFont, smallFont, uiRounding, iconWeight, iconPack, dynamicColor) {
         DraftThemePreview.update(
             draftSchemes.light,
             draftSchemes.dark,
@@ -257,6 +261,7 @@ internal fun ThemeEditor(
             uiRounding,
             dynamicColor,
             iconWeight,
+            iconPack,
         )
     }
     LaunchedEffect(Unit) {
@@ -486,15 +491,23 @@ internal fun ThemeEditor(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Medium,
         )
-        val iconWeightSupported = LocalIconPack.current.supportsWeight
+        val selectedPack = iconPackFor(iconPack)
+        val iconWeightSupported = selectedPack.supportsWeight
+        SettingsOptionCard(
+            icon = Icons.Filled.Palette,
+            title = "Icon pack",
+            subtitle = selectedPack.displayName,
+            onClick = { iconPackDialog = true },
+            groupPosition = GroupPosition.First,
+        )
         SettingsSliderCard(
             icon = Icons.Filled.BorderStyle,
             title = "Icon thickness",
             subtitle =
                 if (iconWeightSupported) {
-                    "Stroke weight of the active icon pack"
+                    "Stroke weight of the selected icon pack"
                 } else {
-                    "The active icon pack has a fixed thickness"
+                    "This icon pack has a fixed thickness"
                 },
             value = iconWeight.toFloat(),
             valueRange = MinIconWeight.toFloat()..MaxIconWeight.toFloat(),
@@ -502,7 +515,7 @@ internal fun ThemeEditor(
             // while still covering thin (100)..bold (700).
             steps = 11,
             onValueChange = { iconWeight = it.roundToInt() },
-            groupPosition = GroupPosition.Single,
+            groupPosition = GroupPosition.Last,
             enabled = iconWeightSupported,
         )
 
@@ -553,6 +566,7 @@ internal fun ThemeEditor(
                         fonts = ThemeFonts(body = bodyFont, heading = headingFont, small = smallFont),
                         uiRounding = uiRounding,
                         iconWeight = iconWeight,
+                        iconPack = iconPack,
                         dynamicColor = dynamicColor,
                     ),
                 )
@@ -677,6 +691,21 @@ internal fun ThemeEditor(
                     if (style == null) surfaceStyles - key else surfaceStyles + (key to style)
             },
             onDismiss = { editSlot = null },
+        )
+    }
+
+    if (iconPackDialog) {
+        ChoiceDialog(
+            title = "Icon pack",
+            options = bundledIconPacks.map { it.displayName to it.id },
+            selected = iconPackFor(iconPack).id,
+            onSelected = { id ->
+                // Material is the default; store null for it so themes that
+                // never touched the pack stay portable.
+                iconPack = id.takeUnless { it == "material_symbols" }
+                iconPackDialog = false
+            },
+            onDismiss = { iconPackDialog = false },
         )
     }
 }

@@ -45,6 +45,7 @@ class ThemeSettingsTransferTest {
                           "primary": -16777216,
                           "uiRounding": 40,
                           "iconWeight": 650,
+                          "iconPack": "lucide",
                           "fonts": {
                             "body": {"family": "INTER", "customFont": "/data/user/0/app/body.ttf"},
                             "heading": {"family": "ROBOTO", "customFont": "/data/user/0/app/head.ttf"},
@@ -76,6 +77,7 @@ class ThemeSettingsTransferTest {
         // Scalar appearance fields survive the archive round trip.
         assertEquals(40, parsed.theme.uiRounding)
         assertEquals(650, parsed.theme.iconWeight)
+        assertEquals("lucide", parsed.theme.iconPack)
     }
 
     @Test
