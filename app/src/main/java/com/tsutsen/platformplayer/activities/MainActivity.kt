@@ -457,6 +457,30 @@ class MainActivity :
         ensureCompanion()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // A launcher tap while the task is pinned in PiP should bring the
+        // real app back. The system normally expands the PiP window, but a
+        // close-while-playing race can leave the task pinned and show the
+        // video-only (or black) UI in a full-size context. Recover with a
+        // clean full-screen instance.
+        if (
+            (isInPictureInPictureMode || pipActive.value) &&
+                intent.action == Intent.ACTION_MAIN &&
+                intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+        ) {
+            pipLog("launcher tap while in PiP: relaunching fullscreen")
+            pipAutoEnterAllowed.value = false
+            pipActive.value = false
+            runCatching { finishAndRemoveTask() }
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+
     /** True while our window is the small PiP window (vs a full app window). */
     private fun windowIsPipSized(): Boolean {
         if (Build.VERSION.SDK_INT < 30) return pipActive.value
