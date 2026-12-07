@@ -493,31 +493,35 @@ internal fun ThemeEditor(
         )
         val selectedPack = iconPackFor(iconPack)
         val iconWeightSupported = selectedPack.supportsWeight
-        SettingsOptionCard(
-            icon = Icons.Filled.Palette,
-            title = "Icon pack",
-            subtitle = selectedPack.displayName,
-            onClick = { iconPackDialog = true },
-            groupPosition = GroupPosition.First,
-        )
-        SettingsSliderCard(
-            icon = Icons.Filled.BorderStyle,
-            title = "Icon thickness",
-            subtitle =
-                if (iconWeightSupported) {
-                    "Stroke weight of the selected icon pack"
-                } else {
-                    "This icon pack has a fixed thickness"
-                },
-            value = iconWeight.toFloat(),
-            valueRange = MinIconWeight.toFloat()..MaxIconWeight.toFloat(),
-            // 50-unit stops keep the number of variable-font typefaces small
-            // while still covering thin (100)..bold (700).
-            steps = 11,
-            onValueChange = { iconWeight = it.roundToInt() },
-            groupPosition = GroupPosition.Last,
-            enabled = iconWeightSupported,
-        )
+        // The two rows form one connected group: the small inter-row gap
+        // (not the section gap) keeps them visually attached.
+        Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceXs)) {
+            SettingsOptionCard(
+                icon = Icons.Filled.Palette,
+                title = "Icon pack",
+                subtitle = selectedPack.displayName,
+                onClick = { iconPackDialog = true },
+                groupPosition = GroupPosition.First,
+            )
+            SettingsSliderCard(
+                icon = Icons.Filled.BorderStyle,
+                title = "Icon thickness",
+                subtitle =
+                    if (iconWeightSupported) {
+                        "Stroke weight of the selected icon pack"
+                    } else {
+                        "This icon pack has a fixed thickness"
+                    },
+                value = iconWeight.toFloat(),
+                valueRange = MinIconWeight.toFloat()..MaxIconWeight.toFloat(),
+                // 50-unit stops keep the number of variable-font typefaces
+                // small while still covering thin (100)..bold (700).
+                steps = 11,
+                onValueChange = { iconWeight = it.roundToInt() },
+                groupPosition = GroupPosition.Last,
+                enabled = iconWeightSupported,
+            )
+        }
 
         Text(
             text = "Shape",
