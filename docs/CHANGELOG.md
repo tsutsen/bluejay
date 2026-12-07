@@ -21,6 +21,7 @@
 - **Free-form color picker** (7 curated presets, saturation/value square, hue band, hex input, live swatch) for palette slots, surface styles, and thumbnail tint — no Material color picker exists in M3 1.5, so it's built in-house on Canvas + gestures.
 - **Live draft preview**: the app behind the theme editor re-themes instantly while editing; draft cleared on dismiss/save.
 - **Three font classes per theme**: Body is the base, Headings and Small text inherit it unless overridden, so one custom font applies everywhere by default.
+- **Tall custom fonts no longer break layouts**: the navigation rail measures at its natural height (labels no longer collide with the next icon), and menu rows grow with their label instead of clipping it, so dropdown labels stay vertically centered.
 - **Theme export/import**: share any custom theme as a self-contained ZIP (`bluejay-theme-*.zip`) with a versioned manifest, colors, per-class fonts and per-surface textures; import validates type/version, dedups ids and re-links assets.
 - **Thumbnail contrast** setting after Desaturate; thumbnails tinted with strength + blend mode; per-theme surface skins/textures, fonts, and video-card text colors follow the theme's Text slot.
 - The theme editor's Custom (per-surface overrides) tab is hidden pending maturity.

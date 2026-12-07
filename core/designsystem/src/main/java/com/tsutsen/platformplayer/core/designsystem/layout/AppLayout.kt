@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -443,13 +444,30 @@ private fun NavigationRailSurface(
                         ),
                     )
                     .padding(horizontal = NavSurfacePadH, vertical = NavSurfacePadV),
+            contentAlignment = Alignment.Center,
         ) {
             Box(
                 modifier =
-                    Modifier.onSizeChanged {
-                        columnHeightPx.intValue = it.height
-                        columnWidthPx.intValue = it.width
-                    },
+                    Modifier
+                        // Measure the rail at its natural height instead of
+                        // clamping it to the card's current height. The card
+                        // size is derived from this measurement, so clamping
+                        // here deadlocks the gap calculation: a squeezed
+                        // column can never report the height that would let
+                        // the card grow. Tall custom fonts then push labels
+                        // into the next item. Reporting the natural height
+                        // lets the gap shrink and the card hug the rail.
+                        .layout { measurable, constraints ->
+                            val placeable =
+                                measurable.measure(
+                                    constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity),
+                                )
+                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                        }
+                        .onSizeChanged {
+                            columnHeightPx.intValue = it.height
+                            columnWidthPx.intValue = it.width
+                        },
             ) {
                 content()
             }

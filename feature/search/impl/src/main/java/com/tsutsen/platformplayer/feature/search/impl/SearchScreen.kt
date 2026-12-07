@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -860,9 +861,11 @@ private fun <T> SelectionDropdownItems(
             text = { Text(label(item)) },
             shapes = MenuDefaults.itemShape(0, 1),
             modifier =
-                // Checkbox rows: cap at the app's button height (M3's menu
-                // row floor is 48dp, which reads too tall for a filter list).
-                (if (multiSelect) Modifier.height(Tokens.ButtonMd) else Modifier)
+                // Checkbox rows: keep the compact height as a *minimum*.
+                // A fixed height clips the label's line box for tall custom
+                // fonts, which pushes the text low in the row; minHeight lets
+                // the row grow when the label needs it.
+                (if (multiSelect) Modifier.heightIn(min = Tokens.ButtonMd) else Modifier)
                     .let { m ->
                         if (onLongPick != null) {
                             m.pointerInput(item) {
@@ -916,8 +919,10 @@ private fun FilterDropdown(
             shapes =
                 ButtonShapes(RoundedCornerShape(radius.md), RoundedCornerShape(radius.sm)),
             // 40dp: the native type-switcher group's floor (its items bake
-            // in M3's 40dp minimum), so both rows match.
-            modifier = Modifier.height(Tokens.ButtonMd),
+            // in M3's 40dp minimum), so both rows match. A minimum, not a
+            // fixed height: tall custom fonts must be able to grow the row
+            // instead of having their label clipped.
+            modifier = Modifier.heightIn(min = Tokens.ButtonMd),
             colors =
                 ButtonDefaults.buttonColors(
                     containerColor = scheme.surfaceContainer,
