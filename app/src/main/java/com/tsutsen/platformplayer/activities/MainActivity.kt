@@ -445,6 +445,11 @@ class MainActivity :
     /** Clear a PiP UI state that outlived its window (e.g. after a PiP close). */
     private fun maybeClearStuckPip() {
         if (isFinishing || isDestroyed) return
+        // Never clear while the system says we're in PiP: currentWindowMetrics
+        // can keep reporting the full-screen size on some devices, which
+        // previously swapped the video-only PiP UI back to the whole app in
+        // the tiny window (unresponsive controls).
+        if (isInPictureInPictureMode) return
         if (!pipActive.value || windowIsPipSized()) return
         pipLog("clearing stuck pip state (window is fullscreen-sized)")
         pipActive.value = false
