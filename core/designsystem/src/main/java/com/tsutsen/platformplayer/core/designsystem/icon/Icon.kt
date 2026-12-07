@@ -271,7 +271,11 @@ internal class StrokeIconPack(
         }
         val weight = LocalIconWeight.current.coerceIn(MinIconWeight, MaxIconWeight)
         val vector =
-            remember(base, weight) {
+            // Key by pack id too: the wrapper's call site is shared by every
+            // pack implementation, so without it a switch from one stroke
+            // pack to another would keep the previous pack's remembered
+            // vector (the icon name and weight do not change).
+            remember(id, base, weight) {
                 cache.getOrPut(weight to base) {
                     buildStrokeVector(imageVector, paths, data, strokeScale(weight))
                 }
