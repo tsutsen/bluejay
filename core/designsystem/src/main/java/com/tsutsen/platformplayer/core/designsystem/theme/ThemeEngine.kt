@@ -2,9 +2,11 @@ package com.tsutsen.platformplayer.core.designsystem.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import com.google.android.material.color.utilities.DislikeAnalyzer
 import com.google.android.material.color.utilities.DynamicScheme
 import com.google.android.material.color.utilities.Hct
 import com.google.android.material.color.utilities.MathUtils
+import com.google.android.material.color.utilities.TemperatureCache
 import com.google.android.material.color.utilities.TonalPalette
 import com.google.android.material.color.utilities.Variant
 import com.tsutsen.platformplayer.core.datastore.model.PaletteStyle
@@ -152,6 +154,15 @@ object ThemeEngine {
                     )
                 PaletteStyle.FRUIT_SALAD ->
                     TonalPalette.fromHueAndChroma(MathUtils.sanitizeDegreesDouble(hue - 60.0), 48.0)
+                // Material Fidelity: derive from the source's own chroma so a
+                // muted source stays muted and a vivid one stays vivid.
+                PaletteStyle.FIDELITY ->
+                    TonalPalette.fromHueAndChroma(
+                        hue,
+                        maxOf(source.chroma - 32.0, source.chroma * 0.5),
+                    )
+                // Ink: one hue, two quiet accent levels.
+                PaletteStyle.INK -> TonalPalette.fromHueAndChroma(hue, 12.0)
             }
 
         val tertiaryTonal =
@@ -174,6 +185,13 @@ object ThemeEngine {
                     )
                 PaletteStyle.FRUIT_SALAD ->
                     TonalPalette.fromHueAndChroma(MathUtils.sanitizeDegreesDouble(hue - 120.0), 44.0)
+                // Fidelity's tertiary is the TemperatureCache complement of
+                // the source (the material spec's "most pleasing" complement).
+                PaletteStyle.FIDELITY ->
+                    TonalPalette.fromHct(
+                        DislikeAnalyzer.fixIfDisliked(TemperatureCache(source).getComplement()),
+                    )
+                PaletteStyle.INK -> TonalPalette.fromHueAndChroma(hue, 8.0)
             }
 
         val neutralChroma: Double
@@ -191,6 +209,16 @@ object ThemeEngine {
             }
             PaletteStyle.FRUIT_SALAD -> {
                 neutralChroma = 14.0; neutralVariantChroma = 20.0; neutralHueShift = 10.0
+            }
+            // Fidelity: the spec's source-hue neutrals at source.chroma/8 and
+            // +4; Ink: a hint of the hue, otherwise ink and paper.
+            PaletteStyle.FIDELITY -> {
+                neutralChroma = source.chroma / 8.0
+                neutralVariantChroma = source.chroma / 8.0 + 4.0
+                neutralHueShift = 0.0
+            }
+            PaletteStyle.INK -> {
+                neutralChroma = 3.0; neutralVariantChroma = 6.0; neutralHueShift = 0.0
             }
         }
         // A user-picked background owns the neutral hue (both light and dark
@@ -216,6 +244,8 @@ object ThemeEngine {
             PaletteStyle.VIBRANT -> Variant.VIBRANT
             PaletteStyle.EXPRESSIVE -> Variant.EXPRESSIVE
             PaletteStyle.FRUIT_SALAD -> Variant.FRUIT_SALAD
+            PaletteStyle.FIDELITY -> Variant.FIDELITY
+            PaletteStyle.INK -> Variant.TONAL_SPOT
         }
 }
 

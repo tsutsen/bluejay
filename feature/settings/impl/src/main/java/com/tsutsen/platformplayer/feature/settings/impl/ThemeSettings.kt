@@ -542,4 +542,6 @@ private val PaletteStyle.label: String
             PaletteStyle.VIBRANT -> "Vibrant"
             PaletteStyle.EXPRESSIVE -> "Expressive"
             PaletteStyle.FRUIT_SALAD -> "Fruit salad"
+            PaletteStyle.FIDELITY -> "Fidelity"
+            PaletteStyle.INK -> "Ink"
         }

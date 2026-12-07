@@ -89,4 +89,10 @@ enum class PaletteStyle {
     VIBRANT,
     EXPRESSIVE,
     FRUIT_SALAD,
+
+    /** Material Fidelity: the source color's own chroma leads every palette. */
+    FIDELITY,
+
+    /** Monochrome: one hue for accents and near-neutral surfaces. */
+    INK,
 }

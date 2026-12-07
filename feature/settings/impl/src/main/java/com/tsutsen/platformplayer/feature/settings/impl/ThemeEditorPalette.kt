@@ -15,6 +15,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -117,7 +119,7 @@ import kotlin.math.roundToInt
  * secondary and tertiary optional), a swatch-style palette style selector,
  * and a compact light+dark preview of the generated scheme.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ThemeEditor(
     initial: CustomTheme?,
@@ -347,20 +349,19 @@ internal fun ThemeEditor(
                     }
                 }
 
-                // Palette variants: label left, swatches right-aligned.
+                // Palette variants: label above, swatches wrap on narrow
+                // screens (six styles no longer fit one label+row layout).
                 ThemeControlCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceMd),
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceSm)) {
                         Text(
                             text = stringResource(R.string.settings_theme_editor_palette_style),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f),
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceSm)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
+                            verticalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
+                        ) {
                             PaletteStyle.entries.forEach { option ->
                                 PaletteSwatchSquare(
                                     scheme = styleSchemes.getValue(option),

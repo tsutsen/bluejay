@@ -1,7 +1,9 @@
 package com.tsutsen.platformplayer.core.designsystem.theme
 
 import androidx.compose.ui.graphics.toArgb
+import com.google.android.material.color.utilities.DislikeAnalyzer
 import com.google.android.material.color.utilities.Hct
+import com.google.android.material.color.utilities.TemperatureCache
 import com.tsutsen.platformplayer.core.datastore.model.PaletteStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -15,11 +17,10 @@ class ThemeEngineTest {
     fun `styles produce distinct secondary and tertiary for the same primary`() {
         val light = PaletteStyle.entries.associateWith { ThemeEngine.generate(primary, null, null, it).light }
 
-        val secondaries = light.values.map { it.secondary }
-        val tertiaries = light.values.map { it.tertiary }
-
-        assertEquals(secondaries.size, secondaries.distinct().size)
-        assertEquals(tertiaries.size, tertiaries.distinct().size)
+        // Styles may share one accent (Fidelity's secondary is deliberately
+        // close to the source), so compare the secondary+tertiary swatch pair.
+        val pairs = light.values.map { it.secondary to it.tertiary }
+        assertEquals(pairs.size, pairs.distinct().size)
 
         // Styles must read as distinct in the swatch: secondary chroma spread
         // across styles is wide (muted tonal-spot vs vivid vibrant).
@@ -72,6 +73,36 @@ class ThemeEngineTest {
         // …and the two palettes stay distinct.
         assertTrue(surfaceVariant.chroma > surface.chroma)
         assertNotEquals(schemes.light.surface, schemes.light.surfaceVariant)
+    }
+
+    @Test
+    fun `fidelity uses the source hue and the temperature complement`() {
+        val source = Hct.fromInt(primary)
+
+        val scheme = ThemeEngine.generate(primary, null, null, PaletteStyle.FIDELITY).light
+        val secondary = Hct.fromInt(scheme.secondary.toArgb())
+        val tertiary = Hct.fromInt(scheme.tertiary.toArgb())
+        val complement =
+            DislikeAnalyzer.fixIfDisliked(TemperatureCache(source).getComplement())
+
+        assertEquals(source.hue, secondary.hue, 2.0)
+        assertEquals(complement.hue, tertiary.hue, 5.0)
+    }
+
+    @Test
+    fun `ink keeps the source hue at low accent and neutral chroma`() {
+        val source = Hct.fromInt(primary)
+
+        val scheme = ThemeEngine.generate(primary, null, null, PaletteStyle.INK).light
+        val secondary = Hct.fromInt(scheme.secondary.toArgb())
+        val tertiary = Hct.fromInt(scheme.tertiary.toArgb())
+        val surface = Hct.fromInt(scheme.surface.toArgb())
+
+        assertEquals(source.hue, secondary.hue, 5.0)
+        assertEquals(source.hue, tertiary.hue, 5.0)
+        assertTrue(secondary.chroma < 24.0)
+        assertTrue(tertiary.chroma < 24.0)
+        assertTrue(surface.chroma < 10.0)
     }
 
     @Test
