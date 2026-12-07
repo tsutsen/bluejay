@@ -459,7 +459,10 @@ class MainActivity :
         // When returning from the lock screen the displays are still in their
         // wake transition when onStart fires. By the time our window has
         // focus the displays are up, so re-assert (no-op if already shown).
-        if (hasFocus) ensureCompanion()
+        if (hasFocus) {
+            maybeClearStuckPip()
+            ensureCompanion()
+        }
     }
 
     /**
@@ -650,6 +653,14 @@ class MainActivity :
         navigator.setStartDestination(dockKeyToDestination(SettingsRepositoryImpl.instance.preferences.value.defaultDockTab))
 
         enableEdgeToEdge()
+
+        // Window resizes are the most reliable signal that the system has
+        // expanded a stuck PiP task: onResume may have fired while the PiP
+        // window was still small. Clear the PiP-only UI when the window
+        // becomes full-size.
+        window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            maybeClearStuckPip()
+        }
 
         setContent {
             BluejayMainActivity(

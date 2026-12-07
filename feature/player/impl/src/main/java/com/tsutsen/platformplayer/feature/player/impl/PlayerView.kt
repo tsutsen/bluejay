@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -69,7 +70,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.media3.common.Player
 import com.tsutsen.platformplayer.core.designsystem.component.BluejayModalBottomSheet
 import com.tsutsen.platformplayer.core.designsystem.component.QueueList
+import com.tsutsen.platformplayer.core.ui.AsyncImage
+import com.tsutsen.platformplayer.core.data.repository.impl.DemoPlayback
+import com.tsutsen.platformplayer.core.ui.AsyncImage
 import com.tsutsen.platformplayer.core.ui.GamepadKeyBus
+import com.tsutsen.platformplayer.core.data.repository.impl.DemoPlayback
 import com.tsutsen.platformplayer.core.model.ContentItem
 import com.tsutsen.platformplayer.core.model.DownloadButtonState
 import com.tsutsen.platformplayer.core.model.SavedVideoType
@@ -207,7 +212,19 @@ fun PlayerView(
     // video surface, so there is nothing to fight over on entry/exit.)
     if (isPip) {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-            PlayerVideoSurface(playbackEngine)
+            val pipVideo = (uiState as? PlayerUiState.Loaded)?.currentVideo
+            if (pipVideo?.url?.startsWith(DemoPlayback.URL_PREFIX) == true) {
+                // Media3 image playback does not repaint into the PiP
+                // SurfaceView; show the demo card's artwork directly.
+                AsyncImage(
+                    url = pipVideo.thumbnailUrl,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                PlayerVideoSurface(playbackEngine)
+            }
         }
         return
     }

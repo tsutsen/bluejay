@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -46,7 +47,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tsutsen.platformplayer.core.ui.AsyncImage
+import com.tsutsen.platformplayer.core.data.repository.impl.DemoPlayback
+import com.tsutsen.platformplayer.core.ui.AsyncImage
 import com.tsutsen.platformplayer.core.ui.R
+import com.tsutsen.platformplayer.core.data.repository.impl.DemoPlayback
 import com.tsutsen.platformplayer.core.data.repository.PlaybackEngine
 import com.tsutsen.platformplayer.core.designsystem.theme.SurfaceKeys
 import com.tsutsen.platformplayer.core.designsystem.theme.surfaceColor
@@ -274,6 +279,43 @@ fun PlayerContent(
                     translationY = zoomPanY
                 },
         )
+
+        // Media3's still-image output is lost when the player surface is
+        // recreated (PiP entry/exit), which left demo videos black after
+        // returning from PiP. A demo "video" is just its thumbnail; draw it
+        // on the same video rect so it survives every surface swap.
+        val demoThumb =
+            state.currentVideo
+                ?.takeIf { it.url.startsWith(DemoPlayback.URL_PREFIX) }
+                ?.thumbnailUrl
+        if (demoThumb != null) {
+            AsyncImage(
+                url = demoThumb,
+                contentDescription = null,
+                modifier =
+                    videoModifier.graphicsLayer {
+                        scaleX = zoomScale
+                        scaleY = zoomScale
+                        translationX = zoomPanX
+                        translationY = zoomPanY
+                    },
+            )
+        }
+
+        // Demo playback is a Media3 image item: the PiP surface does not
+        // repaint it after a surface re-attach (PiP entry/exit), leaving a
+        // black frame. Draw the card's artwork directly over the surface so
+        // it survives PiP transitions and the normal page never goes black.
+        val demoImage =
+            state.currentVideo?.takeIf { it.url.startsWith(DemoPlayback.URL_PREFIX) }
+        if (demoImage != null) {
+            AsyncImage(
+                url = demoImage.thumbnailUrl,
+                contentDescription = null,
+                modifier = videoModifier,
+                contentScale = ContentScale.Crop,
+            )
+        }
 
         // ==================== 1a. End-of-playback dim ====================
         // When playback ends (no autoplay next / queue drained), dim the
