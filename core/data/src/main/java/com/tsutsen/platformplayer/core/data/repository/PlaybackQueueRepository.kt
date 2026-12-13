@@ -32,6 +32,13 @@ interface PlaybackQueueRepository {
     /** Evicts the currently playing video and plays the next queued one. */
     fun playNext()
 
+    /**
+     * Plays the video that was playing before the current one (skip
+     * previous). Returns false when there is no previous video in this
+     * session, so callers can fall back to restarting the current one.
+     */
+    fun playPrevious(): Boolean
+
     fun removeAt(index: Int)
     fun remove(url: String)
     fun move(from: Int, to: Int)

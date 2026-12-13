@@ -158,6 +158,12 @@ class EngineSubscriptionsRepositoryImpl
             reload(updated = true)
         }
 
+        override suspend fun refreshInBackground() {
+            // Same fresh fetch as a pull-to-refresh, but the existing list
+            // stays visible: no loading flag, no cache repaint.
+            reload(updated = true, showLoading = false)
+        }
+
         // A load-more that arrived while the fresh fetch was still building
         // its pager (cache-first paint, no flow yet): replayed once the
         // fresh pager is ready.
@@ -525,7 +531,7 @@ class EngineSubscriptionsRepositoryImpl
             }
         }
 
-        private suspend fun reload(updated: Boolean) {
+        private suspend fun reload(updated: Boolean, showLoading: Boolean = true) {
             // Demo mode: simulated feed, no engine calls, no cache write.
             if (com.tsutsen.platformplayer.demo.DemoContent.demoModeEnabled()) {
                 loadDemoFeed(reset = true)
@@ -539,7 +545,7 @@ class EngineSubscriptionsRepositoryImpl
                 !updated &&
                     _feed.value.activeCreatorId == null &&
                     StateSubscriptions.instance.isGlobalFeedPreloaded()
-            if (!preloaded) {
+            if (showLoading && !preloaded) {
                 _feed.update { it.copy(isLoading = true) }
             }
             withContext(Dispatchers.IO) {
@@ -582,6 +588,18 @@ class EngineSubscriptionsRepositoryImpl
                 runPendingLoadMore()
             }
         }
+
+        /** True when the persisted feed cache is older than the tab's TTL. */
+        override suspend fun isFeedCacheStale(): Boolean =
+            try {
+                val raw = FragmentedStorage.get<StringStorage>(SUBS_FEED_CACHE_KEY).value
+                if (raw.isBlank()) return true
+                val payload = Serializer.json.decodeFromString<SubsFeedCache>(raw)
+                payload.items.isEmpty() ||
+                    System.currentTimeMillis() - payload.cachedAt > SUBS_FEED_CACHE_TTL_MS
+            } catch (e: Exception) {
+                true
+            }
 
         /** Emits the cached feed (filtered) immediately; loading stays up. */
         private fun emitCachedFeed() {

@@ -23,7 +23,6 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
     private val TAG = "EngineCommentRepository"
     private val commentPagers = mutableMapOf<String, Any>()
     private val fetchedUrls = mutableSetOf<String>()
-    private val lastResultCount = mutableMapOf<String, Int>()
 
     override suspend fun getComments(contentUrl: String): List<CommentItem> {
         return try {
@@ -69,16 +68,15 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
             val pager = commentPagers[contentUrl] ?: return emptyList()
             val iPager = pager as com.tsutsen.platformplayer.api.media.structures.IPager<*>
             iPager.nextPage()
+            // Pager.getResults() returns only the page that was just
+            // fetched, not the accumulated list. Subtracting the previous
+            // page size (the old delta logic) dropped the whole page and
+            // left "load more" returning nothing after the second page.
             val results = iPager.getResults()
-            
-            // Only return the NEW items (delta from previous call)
-            val prevCount = lastResultCount[contentUrl] ?: 0
-            val newResults = results.drop(prevCount)
-            lastResultCount[contentUrl] = results.size
-            
-            Log.i(TAG, "More results size: ${results.size}, new items: ${newResults.size}")
+
+            Log.i(TAG, "More results size: ${results.size}")
             val comments = mutableListOf<CommentItem>()
-            for (item in newResults) {
+            for (item in results) {
                 if (item is IPlatformComment) {
                     mapToCommentItem(item)?.let { comments.add(it) }
                 }

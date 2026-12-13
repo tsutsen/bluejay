@@ -698,7 +698,7 @@ internal fun CompanionControlsTab(
     // Resample each time the tab is composed (it is keyed per tab), so
     // changes made elsewhere (hardware keys, main-screen gestures) show.
     LaunchedEffect(Unit) {
-        volume = SystemControls.getVolume(context)
+        volume = SystemControls.volume.value ?: SystemControls.getVolume(context)
         brightness = SystemControls.readBrightness(context)
         // Follow brightness changes made from the other screen (gestures
         // there apply to this display through the shared flow).
@@ -708,6 +708,12 @@ internal fun CompanionControlsTab(
                 companionWindow?.let { w -> SystemControls.applyToWindow(w, it) }
             }
         }
+    }
+    // Volume made the same way: a gesture on the player screen updates the
+    // shared flow, so the slider follows while this tab is visible (before,
+    // the stream level was only sampled once per composition).
+    LaunchedEffect(Unit) {
+        SystemControls.volume.collect { v -> v?.let { volume = it } }
     }
     val onVolume: (Float) -> Unit = {
         volume = it

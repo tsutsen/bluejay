@@ -27,10 +27,14 @@ open class SerializedPlatformVideo(
 
     override val duration: Long,
     override val viewCount: Long,
-    override val isShort: Boolean = false
+    override val isShort: Boolean = false,
+    /**
+     * Must survive (de)serialization: cached feeds are re-read for the
+     * Subs tab, and losing it turned live streams into plain videos that
+     * appeared even with the Live chip off (and without the Live badge).
+     */
+    override val isLive: Boolean = false,
 ) : IPlatformVideo, SerializedPlatformContent {
-
-    override val isLive: Boolean = false;
 
     override var playbackTime: Long = -1;
     @kotlinx.serialization.Serializable(with = OffsetDateTimeNullableSerializer::class)
@@ -59,7 +63,8 @@ open class SerializedPlatformVideo(
                 video.shareUrl,
                 video.duration,
                 video.viewCount,
-                isShort = video.isShort
+                isShort = video.isShort,
+                isLive = video.isLive,
             );
         }
     }

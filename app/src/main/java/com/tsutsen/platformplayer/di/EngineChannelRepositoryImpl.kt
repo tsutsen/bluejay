@@ -175,6 +175,10 @@ class EngineChannelRepositoryImpl
                     return@withContext emptyList()
                 }
                 flow.loadInitial()
+                // Don't present a plugin failure as "this channel has no
+                // playlists": surface it so the tab can show an error/retry
+                // card instead of a silently empty list.
+                flow.error?.let { throw IllegalStateException(it) }
                 flow.items
             }
 

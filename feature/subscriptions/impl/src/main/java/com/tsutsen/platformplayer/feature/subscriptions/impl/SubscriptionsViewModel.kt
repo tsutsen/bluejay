@@ -18,8 +18,8 @@ sealed interface SubscriptionsUiState {
         val items: List<com.tsutsen.platformplayer.core.model.Card> = emptyList(),
         val creators: List<com.tsutsen.platformplayer.core.model.SubscriptionCreator> = emptyList(),
         val activeCreatorId: String? = null,
-        val filterStarted: Boolean = false,
-        val filterWatched: Boolean = false,
+        val filterStarted: Boolean = true,
+        val filterWatched: Boolean = true,
         val filterVideo: Boolean = true,
         val filterStreams: Boolean = false,
         val filterShorts: Boolean = false,
@@ -88,6 +88,13 @@ class SubscriptionsViewModel
             }
             viewModelScope.launch {
                 subscriptionRepository.loadCreators()
+                // The tab reused the engine's in-memory pager forever, so
+                // newly published videos never showed up until a manual
+                // pull-to-refresh. Once the on-disk cache has aged out,
+                // fetch in the background and swap the list when it lands.
+                if (subscriptionRepository.isFeedCacheStale()) {
+                    subscriptionRepository.refreshInBackground()
+                }
             }
         }
 

@@ -38,15 +38,14 @@ open class SerializedPlatformVideoDetails(
     override val preview: ISerializedVideoSourceDescriptor?,
 
     override val subtitles: List<SubtitleRawSource> = listOf(),
-    override val isShort: Boolean = false
+    override val isShort: Boolean = false,
+    override val isLive: Boolean = false
 ) : IPlatformVideo, IPlatformVideoDetails {
     final override val contentType: ContentType get() = ContentType.MEDIA;
 
     override var playbackTime: Long = -1;
     @kotlinx.serialization.Serializable(with = OffsetDateTimeNullableSerializer::class)
     override var playbackDate: OffsetDateTime? = null;
-
-    override val isLive: Boolean get() = false;
 
     override val dash: IDashManifestSource? get() = null;
     override val hls: IHLSManifestSource? get() = null;
@@ -80,7 +79,8 @@ open class SerializedPlatformVideoDetails(
                 video.description,
                 descriptor,
                 video.preview?.let { descriptor },
-                subtitleSources
+                subtitleSources,
+                isLive = video.isLive,
             );
         }
     }

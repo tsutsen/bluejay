@@ -17,6 +17,10 @@ import kotlinx.coroutines.launch
 private const val MIN_SPEED = 0.25f
 private const val MAX_SPEED = 4f
 
+/** Skip-previous restarts the current video past this position instead of
+ * jumping to the previously played one (standard player behaviour). */
+private const val RESTART_POSITION_MS = 5_000L
+
 /** Action ids that exist now — bindings saved for removed/renamed actions
  * (e.g. the old combined "speed" action) must not shadow their keycode. */
 private val KNOWN_ACTION_IDS = PlayerControllerActions.ALL.mapTo(HashSet()) { it.id }
@@ -111,16 +115,23 @@ internal class PlayerPlaybackController(
     fun currentPositionMs(): Long = playerRepository.positionMs
 
     fun setVolume(volume: Float) {
-        PlayerEventBus.emit(PlayerEvent.VolumeChanged(volume))
-        scope.launch {
-            playerRepository.setVolume(volume)
-        }
+        val v = volume.coerceIn(0f, 1f)
+        PlayerEventBus.emit(PlayerEvent.VolumeChanged(v))
+        // Same system knob the volume gesture uses, so the companion
+        // slider (which collects SystemControls.volume) follows.
+        SystemControls.applyVolume(v)
     }
 
     fun setBrightness(brightness: Float) {
-        PlayerEventBus.emit(PlayerEvent.BrightnessChanged(brightness))
+        val v = brightness.coerceIn(0f, 1f)
+        PlayerEventBus.emit(PlayerEvent.BrightnessChanged(v))
+        // Actually change the panel brightness (device setting / vendor
+        // bridge) — this used to only write PlayerState, so the shortcut
+        // moved the badge and the companion cursor while the screen stayed
+        // at the same level.
+        SystemControls.applyBrightness(v)
         scope.launch {
-            playerRepository.setBrightness(brightness)
+            playerRepository.setBrightness(v)
         }
     }
 
@@ -220,17 +231,20 @@ internal class PlayerPlaybackController(
                         PlayerControllerActions.CLOSE ->
                             if (state.isFullscreen) exitFullscreen() else close()
 
+                        // Step from the live system level, not the (stale)
+                        // player state: gestures change brightness/volume
+                        // without touching PlayerState.
                         PlayerControllerActions.BRIGHTNESS_UP ->
-                            setBrightness((state.brightness + 0.1f).coerceIn(0f, 1f))
+                            setBrightness((SystemControls.currentBrightness() + 0.1f).coerceIn(0f, 1f))
 
                         PlayerControllerActions.BRIGHTNESS_DOWN ->
-                            setBrightness((state.brightness - 0.1f).coerceIn(0f, 1f))
+                            setBrightness((SystemControls.currentBrightness() - 0.1f).coerceIn(0f, 1f))
 
                         PlayerControllerActions.VOLUME_UP ->
-                            setVolume((state.volume + 0.1f).coerceIn(0f, 1f))
+                            setVolume((SystemControls.currentVolume() + 0.1f).coerceIn(0f, 1f))
 
                         PlayerControllerActions.VOLUME_DOWN ->
-                            setVolume((state.volume - 0.1f).coerceIn(0f, 1f))
+                            setVolume((SystemControls.currentVolume() - 0.1f).coerceIn(0f, 1f))
 
                         else -> {}
                     }
@@ -284,9 +298,14 @@ internal class PlayerPlaybackController(
 
     fun skipPrevious() {
         PlayerEventBus.emit(PlayerEvent.PreviousRequested)
-        scope.launch {
-            // TODO: Implement queue navigation
+        // Like every video player: mid-video goes back to the start of the
+        // current video, at the beginning it moves to the previously
+        // played one.
+        if (playerRepository.positionMs > RESTART_POSITION_MS) {
+            seekTo(0)
+            return
         }
+        playbackQueueRepository.playPrevious()
     }
 
     fun cycleLoopMode() {

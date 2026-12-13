@@ -89,6 +89,7 @@ internal class PlaybackSourceResolver(
                 MediaItem.SubtitleConfiguration
                     .Builder(uri)
                     .setId("sub_${subtitle.name}")
+                    .setLabel(subtitle.name)
                     .setMimeType(subtitle.format)
                     .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                     .build()

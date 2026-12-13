@@ -29,6 +29,20 @@ interface SubscriptionRepository {
     suspend fun refresh()
 
     /**
+     * True when the persisted feed cache is old enough that entering the
+     * tab should silently re-fetch instead of only showing the in-memory
+     * pager (which otherwise never sees newly published videos).
+     */
+    suspend fun isFeedCacheStale(): Boolean
+
+    /**
+     * Like [refresh], but keeps the current items on screen (no spinner)
+     * and swaps them when the fresh page lands. Used on tab entry when the
+     * cache has aged out.
+     */
+    suspend fun refreshInBackground()
+
+    /**
      * Load more items (pagination).
      */
     suspend fun loadMore()

@@ -42,6 +42,12 @@ internal class PlayerEventListener(
     private val replayOnceIfArmed: () -> Unit,
     private val sourceRecovery: (androidx.media3.common.PlaybackException) -> Boolean,
     private val resumeCheck: () -> Unit,
+    /**
+     * Re-applies a subtitle selection that was made before the source had
+     * reported its text tracks. Called at the end of [onTracksChanged]; the
+     * controller no-ops when nothing is pending.
+     */
+    private val onTracksAvailable: () -> Unit = {},
 ) : Player.Listener {
     /**
      * Wall clock of the last observed playing moment (main thread only —
@@ -239,6 +245,9 @@ internal class PlayerEventListener(
                 )
             }
         }
+        // The tracks are finally known: finish a subtitle selection that
+        // was waiting for them (e.g. CC tapped while the source loaded).
+        onTracksAvailable()
     }
 
     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {

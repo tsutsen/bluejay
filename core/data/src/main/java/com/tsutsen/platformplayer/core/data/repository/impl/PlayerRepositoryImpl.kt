@@ -254,6 +254,11 @@ class PlayerRepositoryImpl(
             },
             sourceRecovery = { error -> sourceRecoveryManager.attempt(error) },
             resumeCheck = { sourceRecoveryManager.resumeRefresh() },
+            onTracksAvailable = {
+                if (trackSelection.subtitleSelectionPending) {
+                    trackSelection.applySubtitleSelection(_exoPlayer)
+                }
+            },
         )
     private val analyticsListener = LoadAnalyticsListener(TAG)
 
@@ -870,7 +875,10 @@ class PlayerRepositoryImpl(
         }
         val target =
             trackSelection.lastExplicitSubtitle ?: currentSubtitles.firstOrNull()?.name
-        if (target != null) setSubtitle(target)
+        // No engine-reported track (e.g. tracks not reported yet): fall back
+        // to Auto so the player's own subtitle selection turns captions on
+        // instead of the toggle doing nothing.
+        setSubtitle(target ?: TrackSelectionValues.AUTO)
     }
 
     override suspend fun toggleFullscreen() {

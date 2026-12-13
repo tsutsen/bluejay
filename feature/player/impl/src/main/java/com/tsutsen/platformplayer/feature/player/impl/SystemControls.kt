@@ -26,11 +26,51 @@ import kotlinx.coroutines.flow.StateFlow
 object SystemControls {
 
     /**
+     * Application context registered once at process start. Lets commands
+     * that have no Context at hand (controller/gamepad shortcuts) write the
+     * same system knobs as the gestures.
+     */
+    @Volatile
+    private var appContext: Context? = null
+
+    fun init(context: Context) {
+        if (appContext == null) appContext = context.applicationContext
+    }
+
+    /**
      * Last brightness the user set (either screen). `null` until the first
      * change. Windows collect this and apply it to their own display.
      */
     private val _brightness = MutableStateFlow<Float?>(null)
     val brightness: StateFlow<Float?> = _brightness
+
+    /**
+     * Last volume the player changed, 0..1. Mirrors [brightness] so the
+     * companion slider follows a volume gesture made on the main screen
+     * instead of only sampling the stream level when its tab is composed.
+     */
+    private val _volume = MutableStateFlow<Float?>(null)
+    val volume: StateFlow<Float?> = _volume
+
+    /** Current brightness for relative steps (no Context needed). */
+    fun currentBrightness(): Float =
+        _brightness.value ?: appContext?.let { readBrightness(it) } ?: 1f
+
+    /** Current music-stream volume for relative steps (no Context needed). */
+    fun currentVolume(): Float =
+        _volume.value ?: appContext?.let { getVolume(it) } ?: 0f
+
+    /** Apply brightness to every screen (vendor bridge / device setting). */
+    fun applyBrightness(value: Float) {
+        val context = appContext ?: return
+        applyBrightness(context, value, null)
+    }
+
+    /** Apply music-stream volume (same knob the gesture uses). */
+    fun applyVolume(value: Float) {
+        val context = appContext ?: return
+        setVolume(context, value)
+    }
 
     /**
      * Current brightness 0..1: the shared value when set, else the
@@ -108,11 +148,13 @@ object SystemControls {
     fun setVolume(context: Context, value: Float) {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val v = value.coerceIn(0f, 1f)
         am.setStreamVolume(
             AudioManager.STREAM_MUSIC,
-            (value.coerceIn(0f, 1f) * max).toInt().coerceIn(0, max),
+            (v * max).toInt().coerceIn(0, max),
             0,
         )
+        _volume.value = v
     }
 
     /** True when device-wide brightness writes are permitted (WRITE_SETTINGS). */

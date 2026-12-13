@@ -94,6 +94,9 @@ class PlatformPlayerApp : Application(), ImageLoaderFactory {
         // exactly as before.
         StateApp.instance.setGlobalContext(applicationContext)
         StateApp.instance.initializeFiles()
+        // Gives the shared brightness/volume layer a Context, so controller
+        // shortcuts (which have no Activity at hand) write real system levels.
+        com.tsutsen.platformplayer.feature.player.impl.SystemControls.init(applicationContext)
 
         super.onCreate()
 

@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -215,6 +216,12 @@ fun VideoContainer(
                 hasMorePages = hasMorePages,
                 onLoadMore = onLoadMore,
             )
+            LoadMoreAtListEnd(
+                state = state,
+                itemCount = items.size,
+                hasMorePages = hasMorePages,
+                onLoadMore = onLoadMore,
+            )
             BottomLoadMoreBox(
                 isLoading = isLoading,
                 hasMorePages = hasMorePages,
@@ -261,6 +268,12 @@ fun VideoContainer(
             val state = rememberLazyGridState()
             AutoLoadFill(
                 gridState = state,
+                itemCount = items.size,
+                hasMorePages = hasMorePages,
+                onLoadMore = onLoadMore,
+            )
+            LoadMoreAtGridEnd(
+                state = state,
                 itemCount = items.size,
                 hasMorePages = hasMorePages,
                 onLoadMore = onLoadMore,
@@ -557,6 +570,59 @@ private fun AutoLoadFill(
         withFrameNanos { }
         val canScroll = listState?.canScrollForward ?: gridState?.canScrollForward ?: true
         if (!canScroll) onLoadMore()
+    }
+}
+
+/**
+ * Loads the next page when the visible bottom is reached, regardless of
+ * *how* it was reached. The touch-only [BottomLoadMoreBox] overdrag and the
+ * `isScrollInProgress`-gated [ScrollEndReached] never fire when the viewport
+ * moved because D-pad/controller focus walked down the list, so a pad user
+ * could sit on the last loaded card forever.
+ *
+ * Fires at most once per item count: a page that lands with no new items
+ * (or a failed page) must not turn into a retry loop.
+ */
+@Composable
+private fun LoadMoreAtListEnd(
+    state: LazyListState,
+    itemCount: Int,
+    hasMorePages: Boolean,
+    onLoadMore: () -> Unit,
+) {
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+    var triggered by remember(itemCount) { mutableStateOf(false) }
+    LaunchedEffect(itemCount, hasMorePages) {
+        if (!hasMorePages || itemCount == 0) return@LaunchedEffect
+        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { last ->
+                if (!triggered && last >= itemCount - 2) {
+                    triggered = true
+                    currentOnLoadMore()
+                }
+            }
+    }
+}
+
+/** Grid twin of [LoadMoreAtListEnd]. */
+@Composable
+private fun LoadMoreAtGridEnd(
+    state: LazyGridState,
+    itemCount: Int,
+    hasMorePages: Boolean,
+    onLoadMore: () -> Unit,
+) {
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+    var triggered by remember(itemCount) { mutableStateOf(false) }
+    LaunchedEffect(itemCount, hasMorePages) {
+        if (!hasMorePages || itemCount == 0) return@LaunchedEffect
+        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { last ->
+                if (!triggered && last >= itemCount - 2) {
+                    triggered = true
+                    currentOnLoadMore()
+                }
+            }
     }
 }
 

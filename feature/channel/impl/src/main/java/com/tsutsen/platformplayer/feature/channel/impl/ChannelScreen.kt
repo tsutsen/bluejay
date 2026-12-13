@@ -120,7 +120,11 @@ fun ChannelScreen(
     val gridColumns by viewModel.gridColumns.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
     val isWide = rememberIsWide()
-    var selectedTab by remember { mutableIntStateOf(TAB_VIDEOS) }
+    // Selected by identity, not by index: the Shorts tab appears
+    // asynchronously (once the channel reports shorts), and an index-based
+    // selection made before that shift pointed at the wrong tab afterwards
+    // (Playlists rendered as Shorts and never loaded).
+    var selectedTabId by remember { mutableStateOf(ChannelTabId.VIDEOS) }
     var optionsCard by remember { mutableStateOf<CoreVideoCard?>(null) }
     val refreshState = rememberPullToRefreshState()
 
@@ -283,13 +287,29 @@ fun ChannelScreen(
                 // is present (Videos=0, Shorts=1?, Playlists, About).
                 val tabs =
                     buildList {
-                        add(ChannelTab(stringResource(R.string.channel_tab_videos), Icons.Outlined.SmartDisplay))
-                        if (state.hasShorts) add(ChannelTab(stringResource(R.string.channel_tab_shorts), Icons.Outlined.WebStories))
-                        add(ChannelTab(stringResource(R.string.channel_tab_playlists), Icons.Filled.PlaylistPlay))
-                        add(ChannelTab(stringResource(R.string.channel_tab_about), Icons.Outlined.Info))
+                        add(ChannelTabId.VIDEOS to ChannelTab(stringResource(R.string.channel_tab_videos), Icons.Outlined.SmartDisplay))
+                        if (state.hasShorts) add(ChannelTabId.SHORTS to ChannelTab(stringResource(R.string.channel_tab_shorts), Icons.Outlined.WebStories))
+                        add(ChannelTabId.PLAYLISTS to ChannelTab(stringResource(R.string.channel_tab_playlists), Icons.Filled.PlaylistPlay))
+                        add(ChannelTabId.ABOUT to ChannelTab(stringResource(R.string.channel_tab_about), Icons.Outlined.Info))
                     }
-                val tabPlaylists = tabs.indexOfFirst { it.label == "Playlists" }
-                val tabShorts = tabs.indexOfFirst { it.label == "Shorts" }
+                val tabShorts = tabs.indexOfFirst { it.first == ChannelTabId.SHORTS }
+                val selectedTab = tabs.indexOfFirst { it.first == selectedTabId }.coerceAtLeast(0)
+                fun selectTab(index: Int) {
+                    val id = tabs.getOrNull(index)?.first ?: return
+                    selectedTabId = id
+                    when (id) {
+                        ChannelTabId.PLAYLISTS -> viewModel.loadPlaylists()
+                        ChannelTabId.SHORTS -> viewModel.loadShortsInitial()
+                        else -> Unit
+                    }
+                }
+                // The channel stopped reporting shorts while the Shorts tab
+                // was selected: fall back to Videos instead of an empty tab.
+                LaunchedEffect(state.hasShorts) {
+                    if (!state.hasShorts && selectedTabId == ChannelTabId.SHORTS) {
+                        selectedTabId = ChannelTabId.VIDEOS
+                    }
+                }
                 Row(modifier = Modifier.fillMaxSize()) {
                     Column(
                         modifier =
@@ -331,16 +351,10 @@ fun ChannelScreen(
                                         )
                                     } else {
                                         TabRow(selectedTabIndex = selectedTab) {
-                                            tabs.forEachIndexed { index, tab ->
+                                            tabs.forEachIndexed { index, (_, tab) ->
                                                 Tab(
                                                     selected = selectedTab == index,
-                                                    onClick = {
-                                                        selectedTab = index
-                                                        when (index) {
-                                                            tabPlaylists -> viewModel.loadPlaylists()
-                                                            tabShorts -> viewModel.loadShortsInitial()
-                                                        }
-                                                    },
+                                                    onClick = { selectTab(index) },
                                                     text = { Text(tab.label) },
                                                 )
                                             }
@@ -366,15 +380,9 @@ fun ChannelScreen(
 
                     if (isWide) {
                         ChannelIconRail(
-                            tabs = tabs,
+                            tabs = tabs.map { it.second },
                             selectedTab = selectedTab,
-                        ) { index ->
-                            selectedTab = index
-                            when (index) {
-                                tabPlaylists -> viewModel.loadPlaylists()
-                                tabShorts -> viewModel.loadShortsInitial()
-                            }
-                        }
+                        ) { index -> selectTab(index) }
                     }
                 }
             }
@@ -396,7 +404,8 @@ private data class ChannelTab(
     val icon: ImageVector,
 )
 
-private const val TAB_VIDEOS = 0
+/** Stable tab identity (indices shift with the capability-gated Shorts tab). */
+private enum class ChannelTabId { VIDEOS, SHORTS, PLAYLISTS, ABOUT }
 
 @Composable
 private fun ChannelContent(

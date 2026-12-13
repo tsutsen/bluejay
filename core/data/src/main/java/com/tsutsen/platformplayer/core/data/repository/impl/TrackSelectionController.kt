@@ -27,6 +27,15 @@ internal class TrackSelectionController(
     var lastExplicitSubtitle: String? = null
 
     /**
+     * True when an explicit subtitle was chosen before the player had
+     * reported any text tracks (common: the toggle is tapped while the new
+     * source is still loading). The player listener retries the selection
+     * on the next [applySubtitleSelection] once tracks appear.
+     */
+    var subtitleSelectionPending: Boolean = false
+        private set
+
+    /**
      * Rebuilds the player's track selection parameters from the user's
      * quality/subtitle preferences.
      *
@@ -65,7 +74,12 @@ internal class TrackSelectionController(
             }
 
             else -> {
+                // Engine subtitles are selected by their display name
+                // ("English"), which is not a language code. Prefer the
+                // label too so the player can still pick the track when the
+                // name does not resolve to a BCP-47 language.
                 builder.setPreferredTextLanguages(selectedSubtitle)
+                builder.setPreferredTextLabels(selectedSubtitle)
             }
         }
         // Audio: select by language when the track carries one, by label
@@ -90,27 +104,47 @@ internal class TrackSelectionController(
      * Applies [selectedSubtitle] as a track-selection change over the
      * pre-merged subtitle sources — instant, no re-prepare (a source
      * rebuild blanked the surface and stalled playback for a beat).
-     * "Off"/"Auto" disable the text renderer; a specific name overrides
-     * the text track tagged "sub_<name>".
+     *
+     * "Off" disables the text renderer. "Auto" leaves the choice to the
+     * player's default heuristics (text stays enabled). A specific name
+     * overrides the text track tagged "sub_<name>", falling back to a
+     * matching format label. Matching is retried once the already-prepared
+     * source reports its tracks; if no track matches yet, text stays
+     * enabled and the preferred label/language does the selection instead
+     * of disabling captions outright.
      */
     fun applySubtitleSelection(player: ExoPlayer?) {
         if (player == null) return
         val builder = player.trackSelectionParameters.buildUpon()
         val wanted = selectedSubtitle
-        val targetId = if (wanted == TrackSelectionValues.OFF || wanted == TrackSelectionValues.AUTO) null else "sub_$wanted"
+        if (wanted == TrackSelectionValues.AUTO) {
+            subtitleSelectionPending = false
+            builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            player.trackSelectionParameters = builder.build()
+            return
+        }
+        if (wanted == TrackSelectionValues.OFF) {
+            subtitleSelectionPending = false
+            builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            player.trackSelectionParameters = builder.build()
+            return
+        }
+        val targetId = "sub_$wanted"
         var applied = false
-        if (targetId != null) {
-            for (group in player.currentTracks.groups) {
-                if (group.type != C.TRACK_TYPE_TEXT) continue
-                for (i in 0 until group.length) {
-                    if (group.getTrackFormat(i).id == targetId) {
-                        builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
-                        applied = true
-                    }
+        for (group in player.currentTracks.groups) {
+            if (group.type != C.TRACK_TYPE_TEXT) continue
+            for (i in 0 until group.length) {
+                val format = group.getTrackFormat(i)
+                if (format.id == targetId || format.label == wanted) {
+                    builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
+                    applied = true
                 }
             }
         }
-        builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !applied)
+        subtitleSelectionPending = !applied
+        builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
         player.trackSelectionParameters = builder.build()
     }
 }

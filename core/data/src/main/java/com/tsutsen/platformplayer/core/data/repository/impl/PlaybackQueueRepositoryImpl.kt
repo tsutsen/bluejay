@@ -41,6 +41,22 @@ class PlaybackQueueRepositoryImpl
          *  updated live from the history table. */
         private val watchedUrls = MutableStateFlow<Set<String>>(emptySet())
 
+        /**
+         * Videos displaced by a queue advance or an explicit tap, most
+         * recent last. Backs skip-previous: the queue itself only holds
+         * what is still ahead of the current video.
+         */
+        private val previousStack = ArrayDeque<ContentItem>()
+
+        /**
+         * Non-null while an async [PlayerRepository.play] is resolving.
+         * The "current stays first" collector must stay out of the way
+         * until then: the outgoing video is no longer in the queue, and
+         * re-inserting it made Next bounce between the two most recent
+         * videos instead of advancing.
+         */
+        private var pendingPlayUrl: String? = null
+
         init {
             scope.launch {
                 // Advance only on the TRANSITION into completed: the
@@ -68,6 +84,10 @@ class PlaybackQueueRepositoryImpl
                     // collector owns that eviction, and re-adding it here
                     // would fight the eviction right before auto-advance.
                     if (current.url in watchedUrls.value) return@collect
+                    // A new play is still resolving: the outgoing video was
+                    // just evicted and must not be re-inserted as the head
+                    // (that made Next bounce between the two latest videos).
+                    if (pendingPlayUrl != null) return@collect
                     // The current video is always the FIRST queue item, even
                     // when it was started from outside the queue (feed tap,
                     // recommendation, search...). Keeps the queue from ever
@@ -108,7 +128,22 @@ class PlaybackQueueRepositoryImpl
         }
 
         private fun play(item: ContentItem) {
-            scope.launch { playerRepository.play(item.url, item) }
+            pendingPlayUrl = item.url
+            scope.launch {
+                try {
+                    playerRepository.play(item.url, item)
+                } finally {
+                    if (pendingPlayUrl == item.url) pendingPlayUrl = null
+                }
+            }
+        }
+
+        /** Remember the video that is about to be replaced (skip-previous). */
+        private fun rememberPrevious(item: ContentItem?) {
+            if (item == null) return
+            if (previousStack.lastOrNull()?.url == item.url) return
+            previousStack.addLast(item)
+            while (previousStack.size > MAX_PREVIOUS) previousStack.removeFirst()
         }
 
         override fun add(item: ContentItem) {
@@ -123,7 +158,8 @@ class PlaybackQueueRepositoryImpl
 
         override fun playAt(index: Int) {
             val item = _queue.value.getOrNull(index) ?: return
-            val currentUrl = playerRepository.playerState.value.currentVideo?.url
+            val current = playerRepository.playerState.value.currentVideo
+            val currentUrl = current?.url
             if (item.url == currentUrl) {
                 // Tapping the already-playing video just (re)starts it —
                 // no reordering.
@@ -132,17 +168,19 @@ class PlaybackQueueRepositoryImpl
             }
             // Tap-to-play: the tapped video takes over as the first queued
             // item and the previously playing video is evicted (replaced,
-            // not re-added).
+            // not re-added) but remembered for skip-previous.
             _queue.value =
                 listOf(item) +
                     _queue.value.filter {
                         it.url != item.url && it.url != currentUrl
                     }
+            rememberPrevious(current)
             play(item)
         }
 
         override fun playNext() {
-            val currentUrl = playerRepository.playerState.value.currentVideo?.url
+            val current = playerRepository.playerState.value.currentVideo
+            val currentUrl = current?.url
             // The finished / superseded video drops out of the queue, then
             // the first remaining item plays.
             val remaining = _queue.value.filterNot { it.url == currentUrl }
@@ -150,8 +188,26 @@ class PlaybackQueueRepositoryImpl
             // by the history collector, but until that emission lands an
             // already-watched item could still sit at the head.
             val next = remaining.firstOrNull { it.url !in watchedUrls.value } ?: return
+            rememberPrevious(current)
             _queue.value = remaining
             play(next)
+        }
+
+        override fun playPrevious(): Boolean {
+            val currentUrl = playerRepository.playerState.value.currentVideo?.url
+            // Drop entries that are no longer meaningful (the same video,
+            // or one still in the queue ahead of us).
+            var previous = previousStack.removeLastOrNull()
+            while (previous != null && (previous.url == currentUrl || previous.url in watchedUrls.value)) {
+                previous = previousStack.removeLastOrNull()
+            }
+            if (previous == null) return false
+            val item = previous
+            // Put the previous video back at the head; whatever was playing
+            // stays queued behind it so Next returns to it.
+            _queue.value = listOf(item) + _queue.value.filter { it.url != item.url }
+            play(item)
+            return true
         }
 
         override fun removeAt(index: Int) {
@@ -178,9 +234,13 @@ class PlaybackQueueRepositoryImpl
 
         override fun clear() {
             _queue.value = emptyList()
+            previousStack.clear()
         }
 
         companion object {
             private const val TAG = "PlaybackQueue"
+
+            /** Cap on remembered videos for skip-previous. */
+            private const val MAX_PREVIOUS = 50
         }
     }

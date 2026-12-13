@@ -431,18 +431,19 @@ internal fun CompanionContent(
                                         scope.launch { playerRepository.seekTo(target) }
                                     },
                                     onPrevious = {
-                                        val index = playerState.selectedIndex
-                                        if (playerState.queue.isNotEmpty() && index > 0) {
-                                            PlayerEventBus.emit(PlayerEvent.PreviousRequested)
-                                            scope.launch { playerRepository.play(playerState.queue[index - 1].id) }
+                                        // Same semantics as the main screen's
+                                        // button: restart mid-video, otherwise
+                                        // play the previously played video.
+                                        PlayerEventBus.emit(PlayerEvent.PreviousRequested)
+                                        if (playerState.currentPositionMs > 5_000L) {
+                                            scope.launch { playerRepository.seekTo(0) }
+                                        } else {
+                                            playbackQueueRepository.playPrevious()
                                         }
                                     },
                                     onNext = {
-                                        val index = playerState.selectedIndex
-                                        if (playerState.queue.isNotEmpty() && index + 1 < playerState.queue.size) {
-                                            PlayerEventBus.emit(PlayerEvent.NextRequested)
-                                            scope.launch { playerRepository.play(playerState.queue[index + 1].id) }
-                                        }
+                                        PlayerEventBus.emit(PlayerEvent.NextRequested)
+                                        playbackQueueRepository.playNext()
                                     },
                                     onSeekTo = { ms -> scope.launch { playerRepository.seekTo(ms) } },
                                     onPlay = onPlay,

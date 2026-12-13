@@ -11,6 +11,9 @@ import android.util.Log
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Rational
 import android.view.Display
 import android.view.KeyEvent
@@ -47,6 +50,7 @@ import com.tsutsen.platformplayer.core.data.repository.LibraryRepository
 import com.tsutsen.platformplayer.core.data.repository.PlayerRepository
 import com.tsutsen.platformplayer.core.data.repository.SettingsRepository
 import com.tsutsen.platformplayer.core.ui.GamepadKeyBus
+import com.tsutsen.platformplayer.core.model.PlayerControllerActions
 import com.tsutsen.platformplayer.core.datastore.model.ThemeMode
 import com.tsutsen.platformplayer.core.designsystem.layout.AppLayout
 import com.tsutsen.platformplayer.core.designsystem.layout.AppNavigationChrome
@@ -219,7 +223,10 @@ class MainActivity :
         maybeApplyDisplayAssignment()
         ensureCompanion()
         lifecycleScope.launch {
-            for (delay in longArrayOf(2_500L, 6_000L)) {
+            // The rear panel can take a while to come back after the task
+            // was swiped away from Recents; a couple of passes was not
+            // enough and left the second screen empty until a reboot.
+            for (delay in longArrayOf(500L, 1_500L, 3_000L, 6_000L, 10_000L, 16_000L)) {
                 delay(delay)
                 if (isFinishing || isDestroyed) return@launch
                 maybeApplyDisplayAssignment()
@@ -277,7 +284,14 @@ class MainActivity :
             // stack main + companion UI on the same screen and leave the
             // other one blank.
             val wantId = display?.displayId
-            if (wantId != null && current.display?.displayId == wantId) return
+            // `isShowing` alone lies after the system detached the
+            // presentation's window (display wake / task removal): the
+            // field kept pointing at a dead window, so ensureCompanion()
+            // returned early forever and the rear panel stayed blank.
+            val attached =
+                runCatching { current.window?.decorView?.isAttachedToWindow == true }
+                    .getOrDefault(false)
+            if (attached && wantId != null && current.display?.displayId == wantId) return
         }
         current?.dismiss()
         // Re-validate at show() time: the display can drop STATE_ON / detach
@@ -343,15 +357,28 @@ class MainActivity :
         // navigator, which changes across the swap relaunch.
         installCompanionNavCallbacks()
         val existing = CompanionNavBus.companionActivityRef?.get()
-        if (existing != null && !existing.isFinishing && !existing.isDestroyed) {
-            return
-        }
         val intent = Intent(this, CompanionActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val options =
             android.app.ActivityOptions.makeBasic()
                 .setLaunchDisplayId(Display.DEFAULT_DISPLAY)
                 .toBundle()
+        if (existing != null && !existing.isFinishing && !existing.isDestroyed) {
+            // A live instance is only useful when it is actually on screen.
+            // After the task was cleared it can survive in its own
+            // (excluded-from-recents) task in the background; the old early
+            // return left the default display blank with no way to bring it
+            // back. Re-assert it instead.
+            val onScreen =
+                existing.lifecycle.currentState.isAtLeast(
+                    androidx.lifecycle.Lifecycle.State.RESUMED,
+                )
+            if (!onScreen) {
+                runCatching { startActivity(intent, options) }
+                    .onFailure { android.util.Log.w("MainActivity", "CompanionActivity re-show failed: ${it.message}") }
+            }
+            return
+        }
         try {
             startActivity(intent, options)
         } catch (e: Exception) {
@@ -608,6 +635,70 @@ class MainActivity :
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
         GamepadKeyBus.onMotionEvent(event) || super.dispatchGenericMotionEvent(event)
 
+    // ----- D-pad / left-stick focus navigation -----
+    //
+    // HAT d-pads and sticks arrive as axes, not KeyEvents, so Compose's focus
+    // system never sees a direction unless we make one. Unconsumed axis
+    // edges (GamepadKeyBus.navEvents) become synthetic DPAD key events on the
+    // decor view; Compose then runs its normal focus search, including
+    // scrolling the focused card into view. Held directions auto-repeat.
+
+    private val navRepeatHandler = Handler(Looper.getMainLooper())
+    private var navRepeatRunnable: Runnable? = null
+    private var navHeldKey: Int? = null
+    private var navDownTime = 0L
+
+    internal fun handleNavigationEdge(event: GamepadKeyBus.GamepadEvent) {
+        val keyCode =
+            when (event.keyCode) {
+                PlayerControllerActions.KEY_LEFT_STICK_UP -> KeyEvent.KEYCODE_DPAD_UP
+                PlayerControllerActions.KEY_LEFT_STICK_DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
+                PlayerControllerActions.KEY_LEFT_STICK_LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
+                PlayerControllerActions.KEY_LEFT_STICK_RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                -> event.keyCode
+                else -> return
+            }
+        if (event.isPress) {
+            stopNavRepeat()
+            navHeldKey = keyCode
+            navDownTime = SystemClock.uptimeMillis()
+            sendNavKey(keyCode, down = true)
+            val runner =
+                object : Runnable {
+                    override fun run() {
+                        if (navHeldKey == keyCode) {
+                            sendNavKey(keyCode, down = true)
+                            navRepeatHandler.postDelayed(this, NAV_REPEAT_INTERVAL_MS)
+                        }
+                    }
+                }
+            navRepeatRunnable = runner
+            navRepeatHandler.postDelayed(runner, NAV_REPEAT_DELAY_MS)
+        } else if (navHeldKey == keyCode) {
+            stopNavRepeat()
+            navHeldKey = null
+            sendNavKey(keyCode, down = false)
+        }
+    }
+
+    private fun stopNavRepeat() {
+        navRepeatRunnable?.let { navRepeatHandler.removeCallbacks(it) }
+        navRepeatRunnable = null
+    }
+
+    private fun sendNavKey(keyCode: Int, down: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        val downTime = navDownTime.takeIf { it > 0 } ?: now
+        val action = if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
+        // Decor view, not dispatchKeyEvent: the Activity override feeds
+        // GamepadKeyBus, and re-entering it would re-emit the same edge.
+        window?.decorView?.dispatchKeyEvent(KeyEvent(downTime, now, action, keyCode, 0))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -780,6 +871,12 @@ private fun BluejayMainActivity(
         }
     }
 
+    // D-pad-on-HAT / left-stick direction edges (not player actions) drive
+    // the normal Compose focus system.
+    LaunchedEffect(activity) {
+        GamepadKeyBus.navEvents.collect { event -> activity.handleNavigationEdge(event) }
+    }
+
     BluejayAppThemeRoot(settingsRepository) { p ->
         val appScope = rememberCoroutineScope()
         // PiP mode: the window is the video itself — render video only, no
@@ -914,6 +1011,10 @@ private fun bluejayMainActivityContent(
         },
     )
 }
+
+/** Focus-nav auto-repeat for a held stick/HAT direction. */
+private const val NAV_REPEAT_DELAY_MS = 380L
+private const val NAV_REPEAT_INTERVAL_MS = 90L
 
 /** Dock items in the persisted order; unknown keys dropped, missing keys appended. */
 private fun orderedDockItems(order: List<String>): List<NavItemDef> {

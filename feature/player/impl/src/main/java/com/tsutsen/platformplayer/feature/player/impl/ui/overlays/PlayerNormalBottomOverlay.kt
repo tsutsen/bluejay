@@ -294,9 +294,13 @@ internal fun PlayerNormalBottomOverlay(
             mutableStateOf<com.tsutsen.platformplayer.core.data.repository.SeekThumbnailFrame?>(null)
         }
         val previewQuantum = thumbnailProvider?.intervalMs?.coerceAtLeast(1L) ?: 1L
-        LaunchedEffect(isDragging, thumbnailProvider, durationMs, scrubTimeMs / previewQuantum) {
+        // The hold-to-seek gesture drives the same playhead through
+        // [seekPreviewMs]; show the storyboard bubble for it too, not only
+        // for a slider drag.
+        val previewActive = isDragging || seekPreviewMs != null
+        LaunchedEffect(previewActive, thumbnailProvider, durationMs, scrubTimeMs / previewQuantum) {
             val provider = thumbnailProvider
-            if (!isDragging || provider == null || durationMs <= 0) {
+            if (!previewActive || provider == null || durationMs <= 0) {
                 previewFrame = null
                 return@LaunchedEffect
             }
@@ -336,7 +340,7 @@ internal fun PlayerNormalBottomOverlay(
             // would inflate the wrap-content overlay's height while dragging
             // and lift the whole control bar up.
             val frame = previewFrame
-            if (isDragging && sheetBitmap != null && frame != null) {
+            if (previewActive && sheetBitmap != null && frame != null) {
                 val previewWidth = 108.dp
                 val previewHeight =
                     (previewWidth * frame.height / frame.width.coerceAtLeast(1))

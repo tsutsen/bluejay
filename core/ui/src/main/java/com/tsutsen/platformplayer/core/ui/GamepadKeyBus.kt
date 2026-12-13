@@ -45,6 +45,16 @@ object GamepadKeyBus {
     private val _events = MutableSharedFlow<GamepadEvent>(extraBufferCapacity = 64)
     val events: SharedFlow<GamepadEvent> = _events.asSharedFlow()
 
+    /**
+     * Axis-derived direction edges (HAT d-pad, left stick) that the player
+     * did **not** consume. Compose never sees these: they arrive as
+     * MotionEvent axes, not KeyEvents, so without a consumer the focus
+     * system gets no direction key and D-pad/stick navigation is dead.
+     * The activity turns them into synthetic DPAD key events.
+     */
+    private val _navEvents = MutableSharedFlow<GamepadEvent>(extraBufferCapacity = 64)
+    val navEvents: SharedFlow<GamepadEvent> = _navEvents.asSharedFlow()
+
     // ----- capture (settings binding popup) -----
 
     private var capturing = false
@@ -109,7 +119,13 @@ object GamepadKeyBus {
         var consumed = false
         for (axis in AXIS_KEYS) {
             for (edge in axisEdges(deviceId, axis, event.getAxisValue(axis), name)) {
-                if (!capturing) consumed = consumed || consumeIfPlayer(edge)
+                // Capture (settings binding popup) only needs the edges.
+                if (capturing) continue
+                val handled = consumeIfPlayer(edge)
+                consumed = consumed || handled
+                // Not a player action: offer the direction to UI focus
+                // navigation instead of silently dropping it.
+                if (!handled) _navEvents.tryEmit(edge)
             }
         }
         return if (capturing) true else consumed
