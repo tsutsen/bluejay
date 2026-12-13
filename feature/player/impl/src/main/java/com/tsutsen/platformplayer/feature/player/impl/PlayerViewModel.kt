@@ -54,6 +54,8 @@ sealed interface PlayerUiState {
         val queue: List<ContentItem>,
         val selectedIndex: Int,
         val error: String?,
+        /** Plugin that produced [error], for the "plugin settings" shortcut. */
+        val errorPluginId: String? = null,
         val isLoading: Boolean = false,
         /**
          * True while a newly selected video is still loading — the surface
@@ -317,14 +319,13 @@ class PlayerViewModel
                         ) {
                             return@collect
                         }
+                        // A source error is surfaced *on* the video surface
+                        // (see PlayerView) instead of replacing the player
+                        // state: the title/channel/description and the
+                        // controls must stay on screen — only the surface is
+                        // broken, and the details are still useful (and the
+                        // user can retry from there).
                         _uiState.value =
-                            if (playerState.error != null)
-                                PlayerUiState.Error(
-                                    playerState.error!!,
-                                    playerState.errorPluginId,
-                                    playerState.isMinimized,
-                                )
-                            else
                             PlayerUiState.Loaded(
                                 isPlaying = playerState.isPlaying,
                                 durationMs = playerState.durationMs,
@@ -337,6 +338,7 @@ class PlayerViewModel
                                 queue = playerState.queue,
                                 selectedIndex = playerState.selectedIndex,
                                 error = playerState.error,
+                                errorPluginId = playerState.errorPluginId,
                                 isLoading = playerState.isLoading,
                                 isSourceLoading = playerState.isSourceLoading,
                                 isCompleted = playerState.isCompleted,

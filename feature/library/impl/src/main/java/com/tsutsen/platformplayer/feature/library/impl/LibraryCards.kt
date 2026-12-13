@@ -1,5 +1,6 @@
 package com.tsutsen.platformplayer.feature.library.impl
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -141,10 +143,12 @@ fun PlaylistCardView(
     // Video-card shape: 16:9 cover on top, title + count below. A missing
     // cover shows a placeholder icon (AsyncImage would spin forever on a
     // null url).
+    var focused by remember { mutableStateOf(false) }
     Card(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .onFocusChanged { focused = it.isFocused }
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
@@ -155,6 +159,9 @@ fun PlaylistCardView(
             CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surface,
             ),
+        border =
+            if (focused) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            else null,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),

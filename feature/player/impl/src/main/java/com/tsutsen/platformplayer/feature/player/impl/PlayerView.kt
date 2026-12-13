@@ -856,6 +856,82 @@ fun PlayerView(
                         )
                     }
                 }
+
+                // ==================== Source error (on the video surface) ====================
+                // The player stays fully composed — title/channel/description,
+                // controls, close — because only the surface is broken. The
+                // reason and a retry sit in a compact card over the video
+                // area; replacing the whole screen with a black error slab
+                // used to hide all of that and looked like a crash screen.
+                if (state.error != null) {
+                    val compact = isMinimized
+                    Box(
+                        modifier =
+                            Modifier
+                                .offset {
+                                    val layout = surface.videoLayout(isLandscape, density)
+                                    IntOffset(layout.offsetX.toInt(), layout.offsetY.toInt())
+                                }
+                                .layout { measurable, constraints ->
+                                    val layout = surface.videoLayout(isLandscape, density)
+                                    val placeable =
+                                        measurable.measure(
+                                            Constraints(
+                                                layout.widthPx.roundToInt(), layout.widthPx.roundToInt(),
+                                                layout.heightPx.roundToInt(), layout.heightPx.roundToInt(),
+                                            ),
+                                        )
+                                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                                }
+                                .padding(if (compact) 8.dp else 24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.Black.copy(alpha = 0.78f))
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = state.error!!,
+                                color = Color.White,
+                                style =
+                                    if (compact) MaterialTheme.typography.bodySmall
+                                    else MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                                maxLines = if (compact) 3 else 5,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TextButton(onClick = { viewModel.retryCurrentVideo() }) {
+                                    Text(
+                                        text = stringResource(R.string.player_error_retry),
+                                        color = Color.White,
+                                        style =
+                                            if (compact) MaterialTheme.typography.labelMedium
+                                            else MaterialTheme.typography.labelLarge,
+                                    )
+                                }
+                                val pluginId = state.errorPluginId
+                                if (pluginId != null && !compact) {
+                                    TextButton(onClick = { onPluginSettingsClick(pluginId) }) {
+                                        Text(
+                                            text = stringResource(R.string.player_goto_plugin_settings),
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            style = MaterialTheme.typography.labelLarge,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

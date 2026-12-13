@@ -1,5 +1,6 @@
 package com.tsutsen.platformplayer.core.designsystem.component
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,7 +17,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -46,6 +52,19 @@ import kotlin.math.roundToLong
 // pill and the completed badge all use these so they line up on the
 // thumbnail corners.
 private val PILL_HEIGHT = 18.dp
+
+/**
+ * Card outline: the theme's surface outline normally, a primary ring while
+ * focused by the D-pad / keyboard. Every card variant shares it so focus is
+ * visible everywhere a controller can land.
+ */
+@Composable
+private fun videoCardBorder(focused: Boolean): BorderStroke? =
+    if (focused) {
+        BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+    } else {
+        surfaceBorder(SurfaceKeys.VIDEO_CARD)
+    }
 
 /**
  * Bold hand-drawn check (the icon-font check is a thin stroke): ~18% of
@@ -123,10 +142,16 @@ fun VideoCard(
     val thumbnailUrl = card.thumbnailUrl
     val downloadProgress = card.downloadProgress
 
+    // D-pad / keyboard navigation needs a visible landing spot: without it
+    // focus moved invisibly between cards (the ripple only reacts to
+    // presses), which reads as "the d-pad does nothing".
+    var focused by remember { mutableStateOf(false) }
+
     Card(
         modifier =
             modifier
                 .fillMaxWidth()
+                .onFocusChanged { focused = it.isFocused }
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(BluejayTokens().radius.sm),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -134,7 +159,7 @@ fun VideoCard(
             CardDefaults.cardColors(
                 containerColor = surfaceColor(SurfaceKeys.VIDEO_CARD, MaterialTheme.colorScheme.surface),
             ),
-            border = surfaceBorder(SurfaceKeys.VIDEO_CARD),
+            border = videoCardBorder(focused),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -417,10 +442,13 @@ fun VideoCardFull(
     val publishedAt = card.publishedAt
     val thumbnailUrl = card.thumbnailUrl
 
+    var focused by remember { mutableStateOf(false) }
+
     Card(
         modifier =
             modifier
                 .fillMaxHeight()
+                .onFocusChanged { focused = it.isFocused }
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(BluejayTokens().radius.md),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -428,7 +456,7 @@ fun VideoCardFull(
             CardDefaults.cardColors(
                 containerColor = surfaceColor(SurfaceKeys.VIDEO_CARD, MaterialTheme.colorScheme.surfaceContainer),
             ),
-            border = surfaceBorder(SurfaceKeys.VIDEO_CARD),
+            border = videoCardBorder(focused),
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(Tokens.SpaceMd),
@@ -582,10 +610,13 @@ fun VideoCardShorts(
     val thumbnailUrl = card.thumbnailUrl
     val durationMs = card.durationMs
 
+    var focused by remember { mutableStateOf(false) }
+
     Card(
         modifier =
             modifier
                 .fillMaxWidth()
+                .onFocusChanged { focused = it.isFocused }
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(BluejayTokens().radius.sm),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -593,7 +624,7 @@ fun VideoCardShorts(
             CardDefaults.cardColors(
                 containerColor = surfaceColor(SurfaceKeys.VIDEO_CARD, MaterialTheme.colorScheme.surface),
             ),
-            border = surfaceBorder(SurfaceKeys.VIDEO_CARD),
+            border = videoCardBorder(focused),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(Tokens.SpaceSm),
