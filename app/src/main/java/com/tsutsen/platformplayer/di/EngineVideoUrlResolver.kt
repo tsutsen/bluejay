@@ -313,18 +313,21 @@ class EngineVideoUrlResolver
                 videoRequestModifier =
                     (details.video as? JSUnMuxVideoSourceDescriptor)
                         ?.let { pickUnmuxedVideoSource(it) }
-                        ?.let { modifierOf(it) }
+                        ?.let { source -> modifierOf(source, source.getVideoUrl()) }
                         ?: (details.video as? JSVideoSourceDescriptor)
                             ?.videoSources
+                            ?.filterIsInstance<IVideoUrlSource>()
                             ?.firstOrNull()
-                            ?.let { modifierOf(it) },
+                            ?.let { source -> modifierOf(source, source.getVideoUrl()) },
                 subtitles =
                     details.subtitles.map { source ->
                         SubtitleSource(
                             name = source.name,
                             format = source.format,
                             contentUri = { source.getSubtitlesURI() },
-                            requestModifier = modifierOf(source),
+                            // Subtitles are fetched in one request; the URL is
+                            // resolved lazily, so it cannot be snapshotted here.
+                            requestModifier = null,
                         )
                     },
             )
@@ -355,7 +358,7 @@ class EngineVideoUrlResolver
                         },
                         url = source.getAudioUrl(),
                         original = source.original,
-                        requestModifier = modifierOf(source),
+                        requestModifier = modifierOf(source, source.getAudioUrl()),
                     )
                 }
         }
@@ -409,7 +412,7 @@ class EngineVideoUrlResolver
                                 it.height,
                                 it.width,
                                 it.getVideoUrl(),
-                                requestModifier = modifierOf(it),
+                                requestModifier = modifierOf(it, it.getVideoUrl()),
                             )
                         }
                 }
@@ -665,19 +668,50 @@ class EngineVideoUrlResolver
             source: Any?,
             base: DefaultHttpDataSource.Factory,
         ): DataSource.Factory {
-            val modifier = modifierOf(source) ?: return base
+            // Only progressive video/audio sources: their requests all use
+            // the same URL, so one snapshot applies to every chunk. DASH/HLS
+            // would need a per-request rewrite of every segment URL.
+            val url = sourceUrl(source) ?: return base
+            if (source !is IVideoUrlSource && source !is IAudioUrlSource) return base
+            val modifier = modifierOf(source, url) ?: return base
             return ModifierHttpDataSource.Factory(base, modifier)
         }
 
-        /** Adapts a plugin [JSSource.getRequestModifier] to the core type. */
-        private fun modifierOf(source: Any?): StreamRequestModifier? {
+        /** URL of a source that a request modifier can be sampled with. */
+        private fun sourceUrl(source: Any?): String? =
+            when (source) {
+                is IVideoUrlSource -> source.getVideoUrl()
+                is IAudioUrlSource -> source.getAudioUrl()
+                is IDashManifestSource -> source.url
+                is IHLSManifestSource -> source.url
+                is JSDashManifestRawSource -> source.url
+                is JSHLSManifestSource -> source.url
+                else -> null
+            }
+
+        /**
+         * Adapts a plugin [JSSource.getRequestModifier] to the core type.
+         *
+         * The plugin's modifier is evaluated **once here**, on the resolve
+         * coroutine — never from ExoPlayer's loader threads. Calling V8 from
+         * a media thread while the plugin is busy wedged the busy lock
+         * (plugin `setTimeout` callbacks waiting for the same lock) and
+         * crashed the process after the 65 s watchdog. The YouTube VisionOS
+         * modifier only adds a query parameter / User-Agent, so a snapshot
+         * is valid for the whole playback session.
+         */
+        private fun modifierOf(
+            source: Any?,
+            url: String,
+        ): StreamRequestModifier? {
             val jsSource = source as? JSSource ?: return null
             if (!jsSource.hasRequestModifier) return null
             val modifier = runCatching { jsSource.getRequestModifier() }.getOrNull() ?: return null
-            return StreamRequestModifier { url, headers ->
-                val request = modifier.modifyRequest(url, headers)
-                ModifiedStreamRequest(request.url ?: url, request.headers)
-            }
+            val request =
+                runCatching { modifier.modifyRequest(url, emptyMap()) }.getOrNull()
+                    ?: return null
+            val snapshot = ModifiedStreamRequest(request.url ?: url, request.headers)
+            return StreamRequestModifier { _, _ -> snapshot }
         }
 
         private fun createMediaSourceFromSource(
