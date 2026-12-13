@@ -28,6 +28,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +49,7 @@ import com.tsutsen.platformplayer.core.model.LiveChatUiState
 import com.tsutsen.platformplayer.core.model.VideoCard
 import com.tsutsen.platformplayer.feature.player.impl.ui.components.LiveChatPanel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.max
 
 /**
@@ -64,6 +67,7 @@ internal fun PlayerDetails(
     gridColumns: Int,
     onRecommendedClick: (VideoCard) -> Unit,
     onLoadMoreComments: () -> Unit,
+    onShowReplies: (String) -> Unit = {},
     onLoadMoreRecommendations: () -> Unit = {},
     onChannelClick: (String) -> Unit,
     onLike: () -> Unit,
@@ -92,6 +96,35 @@ internal fun PlayerDetails(
     // Match the home feed's orientation-aware layout: single column in
     // portrait, grid in landscape. No bespoke recommended-only container.
     val isWide = rememberIsWide()
+    val visibleTabs =
+        listOfNotNull(
+            0.takeIf { isLive || state.showComments },
+            1.takeIf { state.showRecommended },
+        )
+    val effectiveTab =
+        if (selectedTab in visibleTabs) selectedTab else visibleTabs.firstOrNull()
+
+    // Comments paginate as the end of the loaded list becomes visible
+    // (a comment thread is a list to read through, unlike the feeds where
+    // loading stays explicit). One request per loaded page: an empty page
+    // cannot loop because the trigger is compared against the comment count.
+    var requestedCommentsForSize by remember { mutableStateOf(-1) }
+    LaunchedEffect(scrollState, effectiveTab, state.comments.size) {
+        if (effectiveTab != 0 || state.comments.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            val info = scrollState.layoutInfo
+            (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
+        }.distinctUntilChanged().collect { (last, total) ->
+            if (total > 0 &&
+                last >= total - 2 &&
+                requestedCommentsForSize != state.comments.size
+            ) {
+                requestedCommentsForSize = state.comments.size
+                onLoadMoreComments()
+            }
+        }
+    }
+
     LazyColumn(
         state = scrollState,
         // Bottom padding so the last row / button can scroll clear of the
@@ -252,16 +285,9 @@ internal fun PlayerDetails(
                 onLinkClick = onLinkClick,
             )
         }
-        val visibleTabs =
-            listOfNotNull(
-                0.takeIf { isLive || state.showComments },
-                1.takeIf { state.showRecommended },
-            )
-        if (visibleTabs.isEmpty()) {
+        if (effectiveTab == null) {
             return@LazyColumn
         }
-        val effectiveTab =
-            if (selectedTab in visibleTabs) selectedTab else visibleTabs.first()
         item {
             TabsSection(
                 showComments = isLive || state.showComments,
@@ -305,6 +331,9 @@ internal fun PlayerDetails(
                         likeCount = comment.likeCount.toInt(),
                         authorThumbnailUrl = comment.authorThumbnailUrl,
                         modifier = Modifier.padding(horizontal = 16.dp),
+                        replyCount = comment.replyCount,
+                        replies = comment.replies,
+                        onShowReplies = { onShowReplies(comment.id) },
                         onTimestampClick = onTimestampClick,
                         onLinkClick = onLinkClick,
                     )

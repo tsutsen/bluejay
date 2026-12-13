@@ -14,4 +14,10 @@ interface CommentRepository {
      * Returns new comments to append to the existing list.
      */
     suspend fun loadMoreComments(contentUrl: String): List<CommentItem>
+
+    /**
+     * Replies to one already-loaded comment. Empty when the platform does
+     * not expose replies or the comment is gone.
+     */
+    suspend fun getReplies(contentUrl: String, commentId: String): List<CommentItem>
 }

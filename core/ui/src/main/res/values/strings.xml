@@ -111,6 +111,10 @@
     <string name="player_unknown_channel">Unknown Channel</string>
     <string name="player_no_comments">No comments</string>
     <string name="player_load_more_comments">Load more comments</string>
+    <plurals name="player_view_replies">
+        <item quantity="one">View %d reply</item>
+        <item quantity="other">View %d replies</item>
+    </plurals>
     <string name="player_load_more_recommendations">Load more recommendations</string>
     <string name="player_live">LIVE</string>
     <string name="player_live_elapsed">LIVE • %1$s</string>

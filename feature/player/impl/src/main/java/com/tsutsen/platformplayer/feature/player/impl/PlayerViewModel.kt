@@ -473,6 +473,10 @@ class PlayerViewModel
 
         fun loadMoreComments(contentUrl: String) = sideContent.loadMoreComments(contentUrl)
 
+        /** Expand one comment's replies ("View N replies"). */
+        fun loadReplies(contentUrl: String, commentId: String) =
+            sideContent.loadReplies(contentUrl, commentId)
+
         /** Recommendations tab: fetch the next page and append it to the shared list. */
         fun loadMoreRecommendations(contentUrl: String) =
             sideContent.loadMoreRecommendations(contentUrl)

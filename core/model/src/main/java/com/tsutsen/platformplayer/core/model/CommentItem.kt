@@ -11,5 +11,7 @@ data class CommentItem(
     val text: String,
     val likeCount: Long,
     val replyCount: Int,
-    val publishedAtMs: Long?
+    val publishedAtMs: Long?,
+    /** Replies loaded on demand ("View N replies"); empty until asked. */
+    val replies: List<CommentItem> = emptyList(),
 ) : Parcelable

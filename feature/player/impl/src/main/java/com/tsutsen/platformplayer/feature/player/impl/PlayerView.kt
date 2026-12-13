@@ -700,6 +700,12 @@ fun PlayerView(
                         gridColumns = gridColumns,
                         onLoadMoreComments =
                             remember(state) { { viewModel.loadMoreComments(state.currentVideo?.url ?: "") } },
+                        onShowReplies =
+                            remember(state) {
+                                { commentId: String ->
+                                    viewModel.loadReplies(state.currentVideo?.url ?: "", commentId)
+                                }
+                            },
                         onLoadMoreRecommendations =
                             remember(state) { { viewModel.loadMoreRecommendations(state.currentVideo?.url ?: "") } },
                         isLoading = state.isLoading,

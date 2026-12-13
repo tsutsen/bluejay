@@ -24,12 +24,25 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
     private val commentPagers = mutableMapOf<String, Any>()
     private val fetchedUrls = mutableSetOf<String>()
 
+    /**
+     * Platform comment objects of the CURRENT video, keyed by the synthetic
+     * [CommentItem.id]. Replies are fetched from these objects (the engine
+     * needs the original comment, including its continuation context), so
+     * they are kept only while their video is the loaded one.
+     */
+    private val commentObjects = java.util.concurrent.ConcurrentHashMap<String, IPlatformComment>()
+    @Volatile private var commentObjectsUrl: String? = null
+
     override suspend fun getComments(contentUrl: String): List<CommentItem> {
         return try {
             Log.i(TAG, "========================================")
             Log.i(TAG, "Fetching comments for: $contentUrl")
             Log.i(TAG, "========================================")
             
+            if (commentObjectsUrl != contentUrl) {
+                commentObjects.clear()
+                commentObjectsUrl = contentUrl
+            }
             // Get or create pager
             if (commentPagers[contentUrl] == null) {
                 Log.i(TAG, "Getting new pager...")
@@ -104,18 +117,40 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
             val author = comment.author
             val (likeCount, _) = extractLikesDislikes(comment.rating)
 
-            CommentItem(
-                id = "${comment.contextUrl}#${commentIdCounter.incrementAndGet()}",
-                author = author?.name ?: "Unknown",
-                authorThumbnailUrl = author?.thumbnail,
-                text = comment.message,
-                likeCount = likeCount ?: 0,
-                replyCount = comment.replyCount ?: 0,
-                publishedAtMs = comment.date?.toInstant()?.toEpochMilli()
-            )
+            val item =
+                CommentItem(
+                    id = "${comment.contextUrl}#${commentIdCounter.incrementAndGet()}",
+                    author = author?.name ?: "Unknown",
+                    authorThumbnailUrl = author?.thumbnail,
+                    text = comment.message,
+                    likeCount = likeCount ?: 0,
+                    replyCount = comment.replyCount ?: 0,
+                    publishedAtMs = comment.date?.toInstant()?.toEpochMilli(),
+                )
+            commentObjects[item.id] = comment
+            item
         } catch (e: Exception) {
             Log.e(TAG, "Failed to map comment", e)
             null
+        }
+    }
+
+    override suspend fun getReplies(contentUrl: String, commentId: String): List<CommentItem> {
+        return try {
+            val comment = commentObjects[commentId] ?: return emptyList()
+            val pager = StatePlatform.instance.getSubComments(comment)
+            pager.nextPage()
+            val comments = mutableListOf<CommentItem>()
+            for (item in pager.getResults()) {
+                if (item is IPlatformComment) {
+                    mapToCommentItem(item)?.let { comments.add(it) }
+                }
+            }
+            Log.i(TAG, "Fetched ${comments.size} replies for $commentId")
+            comments
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to fetch replies", e)
+            emptyList()
         }
     }
 
