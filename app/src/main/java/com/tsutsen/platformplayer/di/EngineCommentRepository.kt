@@ -38,7 +38,7 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
             Log.i(TAG, "========================================")
             Log.i(TAG, "Fetching comments for: $contentUrl")
             Log.i(TAG, "========================================")
-            
+
             if (commentObjectsUrl != contentUrl) {
                 commentObjects.clear()
                 commentObjectsUrl = contentUrl
@@ -49,38 +49,39 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
                 val pager = StatePlatform.instance.getComments(contentUrl)
                 commentPagers[contentUrl] = pager
             }
-            
+
             val pager = commentPagers[contentUrl] as com.tsutsen.platformplayer.api.media.structures.IPager<*>
-            // Only call nextPage() if we haven't fetched this URL before
+            val comments: List<CommentItem>
             if (contentUrl !in fetchedUrls) {
-                pager.nextPage()
                 fetchedUrls.add(contentUrl)
-            }
-            val results = pager.getResults()
-            
-            Log.i(TAG, "Results size: ${results.size}")
-            val comments = mutableListOf<CommentItem>()
-            for (item in results) {
-                if (item is IPlatformComment) {
-                    mapToCommentItem(item)?.let { comments.add(it) }
+                // Plugin pagers usually arrive with their first page already
+                // loaded (JSPager caches it on construction). Calling
+                // nextPage() before reading it skipped the top comments —
+                // and made replies come back empty because their only page
+                // was skipped the same way.
+                var results = pager.getResults()
+                if (results.isEmpty() && pager.hasMorePages()) {
+                    pager.nextPage()
+                    results = pager.getResults()
                 }
+                Log.i(TAG, "Results size: ${results.size}")
+                comments = mapAll(results)
+            } else {
+                comments = mapAll(pager.getResults())
             }
-            
+
             Log.i(TAG, "Fetched ${comments.size} comments (${comments.count { it.replyCount > 0 }} with replies)")
-            comments.filter { it.replyCount > 0 }.forEach {
-                Log.i(TAG, "has-replies: ${it.author} count=${it.replyCount}")
-            }
             comments
         } catch (e: Exception) {
             Log.e(TAG, "Failed to fetch comments", e)
             emptyList()
         }
     }
-    
+
     override suspend fun loadMoreComments(contentUrl: String): List<CommentItem> {
         return try {
             Log.i(TAG, "Loading more comments for: $contentUrl")
-            
+
             val pager = commentPagers[contentUrl] ?: return emptyList()
             val iPager = pager as com.tsutsen.platformplayer.api.media.structures.IPager<*>
             iPager.nextPage()
@@ -91,17 +92,8 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
             val results = iPager.getResults()
 
             Log.i(TAG, "More results size: ${results.size}")
-            val comments = mutableListOf<CommentItem>()
-            for (item in results) {
-                if (item is IPlatformComment) {
-                    mapToCommentItem(item)?.let { comments.add(it) }
-                }
-            }
-            
+            val comments = mapAll(results)
             Log.i(TAG, "Loaded ${comments.size} more comments")
-            comments.filter { it.replyCount > 0 }.forEach {
-                Log.i(TAG, "has-replies: ${it.author} count=${it.replyCount}")
-            }
             comments
         } catch (e: Exception) {
             Log.e(TAG, "Failed to load more comments", e)
@@ -117,6 +109,17 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
      * fine).
      */
     private val commentIdCounter = AtomicInteger(0)
+
+    /** Maps one pager page to UI comments, keeping the platform objects. */
+    private fun mapAll(results: List<*>): List<CommentItem> {
+        val comments = mutableListOf<CommentItem>()
+        for (item in results) {
+            if (item is IPlatformComment) {
+                mapToCommentItem(item)?.let { comments.add(it) }
+            }
+        }
+        return comments
+    }
 
     private fun mapToCommentItem(comment: IPlatformComment): CommentItem? {
         return try {
@@ -152,15 +155,16 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
                 }, count=${comment.replyCount})",
             )
             val pager = StatePlatform.instance.getSubComments(comment)
-            pager.nextPage()
-            val comments = mutableListOf<CommentItem>()
-            for (item in pager.getResults()) {
-                if (item is IPlatformComment) {
-                    mapToCommentItem(item)?.let { comments.add(it) }
-                }
+            // Same initial-page rule as getComments: the returned pager
+            // already carries the first reply page.
+            var results = pager.getResults()
+            if (results.isEmpty() && pager.hasMorePages()) {
+                pager.nextPage()
+                results = pager.getResults()
             }
-            Log.i(TAG, "Fetched ${comments.size} replies for $commentId")
-            comments
+            val replies = mapAll(results)
+            Log.i(TAG, "Fetched ${replies.size} replies for $commentId")
+            replies
         } catch (e: Exception) {
             Log.e(TAG, "Failed to fetch replies", e)
             emptyList()
