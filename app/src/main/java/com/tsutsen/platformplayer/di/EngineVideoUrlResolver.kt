@@ -4,6 +4,7 @@ import com.tsutsen.platformplayer.di.SettingsRepositoryImpl
 import android.net.Uri
 import android.util.Log
 import androidx.media3.common.MediaItem
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.exoplayer.dash.DashMediaSource
@@ -42,7 +43,11 @@ import com.tsutsen.platformplayer.api.media.platforms.js.models.sources.JSUnMuxV
 import com.tsutsen.platformplayer.api.media.platforms.js.models.sources.JSVideoSourceDescriptor
 import com.tsutsen.platformplayer.api.media.platforms.js.models.sources.JSVideoUrlSource
 import com.tsutsen.platformplayer.api.media.platforms.js.models.sources.JSVideoUrlWidevineSource
+import com.tsutsen.platformplayer.api.media.platforms.js.models.sources.JSSource
 import com.tsutsen.platformplayer.core.data.datasource.ChunkedHttpDataSource
+import com.tsutsen.platformplayer.core.data.datasource.ModifiedStreamRequest
+import com.tsutsen.platformplayer.core.data.datasource.ModifierHttpDataSource
+import com.tsutsen.platformplayer.core.data.datasource.StreamRequestModifier
 import com.tsutsen.platformplayer.core.data.repository.ResolutionResult
 import com.tsutsen.platformplayer.core.data.repository.SubtitleSource
 import com.tsutsen.platformplayer.core.data.repository.VideoAudioTrack
@@ -305,12 +310,21 @@ class EngineVideoUrlResolver
                 videoStreamUrl = (details.video as? JSUnMuxVideoSourceDescriptor)
                     ?.let { pickUnmuxedVideoSource(it)?.getVideoUrl() },
                 videoStreams = unmuxedVideoStreams(details),
+                videoRequestModifier =
+                    (details.video as? JSUnMuxVideoSourceDescriptor)
+                        ?.let { pickUnmuxedVideoSource(it) }
+                        ?.let { modifierOf(it) }
+                        ?: (details.video as? JSVideoSourceDescriptor)
+                            ?.videoSources
+                            ?.firstOrNull()
+                            ?.let { modifierOf(it) },
                 subtitles =
                     details.subtitles.map { source ->
                         SubtitleSource(
                             name = source.name,
                             format = source.format,
                             contentUri = { source.getSubtitlesURI() },
+                            requestModifier = modifierOf(source),
                         )
                     },
             )
@@ -341,6 +355,7 @@ class EngineVideoUrlResolver
                         },
                         url = source.getAudioUrl(),
                         original = source.original,
+                        requestModifier = modifierOf(source),
                     )
                 }
         }
@@ -389,7 +404,14 @@ class EngineVideoUrlResolver
                                 .thenByDescending { it.bitrate },
                         )
                         .first()
-                        .let { VideoStreamOption(it.height, it.width, it.getVideoUrl()) }
+                        .let {
+                            VideoStreamOption(
+                                it.height,
+                                it.width,
+                                it.getVideoUrl(),
+                                requestModifier = modifierOf(it),
+                            )
+                        }
                 }
                 .sortedByDescending { it.height }
         }
@@ -631,6 +653,33 @@ class EngineVideoUrlResolver
             return videoMediaSource
         }
 
+        /**
+         * DataSource factory for one plugin source: wraps the base HTTP
+         * factory with the source's request modifier when it has one.
+         * Without this, YouTube's VisionOS streams were fetched with a
+         * generic User-Agent and without the rotating `rn` parameter the
+         * plugin's modifier adds — the CDN answered 403 while the plugin's
+         * own playback verification (which does use the modifier) passed.
+         */
+        private fun httpDataSourceFactoryFor(
+            source: Any?,
+            base: DefaultHttpDataSource.Factory,
+        ): DataSource.Factory {
+            val modifier = modifierOf(source) ?: return base
+            return ModifierHttpDataSource.Factory(base, modifier)
+        }
+
+        /** Adapts a plugin [JSSource.getRequestModifier] to the core type. */
+        private fun modifierOf(source: Any?): StreamRequestModifier? {
+            val jsSource = source as? JSSource ?: return null
+            if (!jsSource.hasRequestModifier) return null
+            val modifier = runCatching { jsSource.getRequestModifier() }.getOrNull() ?: return null
+            return StreamRequestModifier { url, headers ->
+                val request = modifier.modifyRequest(url, headers)
+                ModifiedStreamRequest(request.url, request.headers)
+            }
+        }
+
         private fun createMediaSourceFromSource(
             source: com.tsutsen.platformplayer.api.media.models.streams.sources.IVideoSource,
             httpDataSourceFactory: DefaultHttpDataSource.Factory,
@@ -643,9 +692,9 @@ class EngineVideoUrlResolver
                 is IDashManifestWidevineSource,
                 -> {
                     Log.i(TAG, "Creating DASH MediaSource (Widevine DRM) for URL: ${source.url}")
-                    val drmCallback = buildDrmCallback(source, httpDataSourceFactory)
+                    val drmCallback = buildDrmCallback(source, httpDataSourceFactoryFor(source, httpDataSourceFactory))
                     DashMediaSource
-                        .Factory(httpDataSourceFactory)
+                        .Factory(httpDataSourceFactoryFor(source, httpDataSourceFactory))
                         .setDrmSessionManagerProvider { DefaultDrmSessionManager.Builder().setMultiSession(true).build(drmCallback) }
                         .createMediaSource(MediaItem.fromUri(Uri.parse(source.url)))
                 }
@@ -656,8 +705,8 @@ class EngineVideoUrlResolver
                 -> {
                     val videoUrl = source.getVideoUrl()
                     Log.i(TAG, "Creating Progressive MediaSource (Widevine DRM) for URL: $videoUrl")
-                    val drmCallback = buildDrmCallback(source, httpDataSourceFactory)
-                    progressiveMediaSourceFactory(httpDataSourceFactory)
+                    val drmCallback = buildDrmCallback(source, httpDataSourceFactoryFor(source, httpDataSourceFactory))
+                    progressiveMediaSourceFactory(httpDataSourceFactoryFor(source, httpDataSourceFactory))
                         .setDrmSessionManagerProvider { DefaultDrmSessionManager.Builder().setMultiSession(true).build(drmCallback) }
                         .createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)))
                 }
@@ -706,7 +755,7 @@ class EngineVideoUrlResolver
                     if (dashUrl != null) {
                         Log.i(TAG, "Creating DASH MediaSource for URL: $dashUrl")
                         DashMediaSource
-                            .Factory(httpDataSourceFactory)
+                            .Factory(httpDataSourceFactoryFor(source, httpDataSourceFactory))
                             .createMediaSource(MediaItem.fromUri(Uri.parse(dashUrl)))
                     } else {
                         Log.w(TAG, "DASH source has no URL")
@@ -728,7 +777,7 @@ class EngineVideoUrlResolver
                     if (hlsUrl != null) {
                         Log.i(TAG, "Creating HLS MediaSource for URL: $hlsUrl")
                         HlsMediaSource
-                            .Factory(httpDataSourceFactory)
+                            .Factory(httpDataSourceFactoryFor(source, httpDataSourceFactory))
                             .createMediaSource(MediaItem.fromUri(Uri.parse(hlsUrl)))
                     } else {
                         Log.w(TAG, "HLS source has no URL")
@@ -749,7 +798,7 @@ class EngineVideoUrlResolver
 
                     if (videoUrl != null) {
                         Log.i(TAG, "Creating Progressive MediaSource for video URL: $videoUrl")
-                        progressiveMediaSourceFactory(httpDataSourceFactory)
+                        progressiveMediaSourceFactory(httpDataSourceFactoryFor(source, httpDataSourceFactory))
                             .createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)))
                     } else {
                         Log.w(TAG, "VideoUrl source has no URL")
@@ -771,13 +820,13 @@ class EngineVideoUrlResolver
          * DASH/HLS manifests are left alone (they are short or segmented).
          */
         private fun progressiveMediaSourceFactory(
-            httpDataSourceFactory: DefaultHttpDataSource.Factory,
+            httpDataSourceFactory: DataSource.Factory,
         ): ProgressiveMediaSource.Factory =
             ProgressiveMediaSource.Factory(ChunkedHttpDataSource.Factory(httpDataSourceFactory))
 
         private fun buildDrmCallback(
             source: IWidevineSource,
-            httpDataSourceFactory: DefaultHttpDataSource.Factory,
+            httpDataSourceFactory: DataSource.Factory,
         ): MediaDrmCallback {
             val base = HttpMediaDrmCallback(source.licenseUri, httpDataSourceFactory)
             return if (source.hasLicenseRequestExecutor) {
@@ -798,8 +847,8 @@ class EngineVideoUrlResolver
                 -> {
                     val audioUrl = source.getAudioUrl()
                     Log.i(TAG, "Creating Progressive MediaSource (Widevine DRM) for audio URL: $audioUrl")
-                    val drmCallback = buildDrmCallback(source, httpDataSourceFactory)
-                    progressiveMediaSourceFactory(httpDataSourceFactory)
+                    val drmCallback = buildDrmCallback(source, httpDataSourceFactoryFor(source, httpDataSourceFactory))
+                    progressiveMediaSourceFactory(httpDataSourceFactoryFor(source, httpDataSourceFactory))
                         .setDrmSessionManagerProvider { DefaultDrmSessionManager.Builder().setMultiSession(true).build(drmCallback) }
                         .createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
                 }
@@ -817,7 +866,7 @@ class EngineVideoUrlResolver
 
                     if (audioUrl != null) {
                         Log.i(TAG, "Creating Progressive MediaSource for audio URL: $audioUrl")
-                        progressiveMediaSourceFactory(httpDataSourceFactory)
+                        progressiveMediaSourceFactory(httpDataSourceFactoryFor(source, httpDataSourceFactory))
                             .createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
                     } else {
                         Log.w(TAG, "AudioUrl source has no URL")
@@ -839,7 +888,7 @@ class EngineVideoUrlResolver
                     if (hlsUrl != null) {
                         Log.i(TAG, "Creating HLS MediaSource for audio URL: $hlsUrl")
                         HlsMediaSource
-                            .Factory(httpDataSourceFactory)
+                            .Factory(httpDataSourceFactoryFor(source, httpDataSourceFactory))
                             .createMediaSource(MediaItem.fromUri(Uri.parse(hlsUrl)))
                     } else {
                         Log.w(TAG, "HLS audio source has no URL")
@@ -851,7 +900,7 @@ class EngineVideoUrlResolver
                 is JSDashManifestRawAudioSource -> {
                     Log.i(TAG, "Creating DASH MediaSource for audio: ${source.url}")
                     DashMediaSource
-                        .Factory(httpDataSourceFactory)
+                        .Factory(httpDataSourceFactoryFor(source, httpDataSourceFactory))
                         .createMediaSource(MediaItem.fromUri(Uri.parse(source.url)))
                 }
 

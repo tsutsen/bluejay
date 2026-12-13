@@ -1,6 +1,7 @@
 package com.tsutsen.platformplayer.core.data.repository
 
 import android.net.Uri
+import com.tsutsen.platformplayer.core.data.datasource.StreamRequestModifier
 
 /**
  * Lightweight video details for populating the player UI.
@@ -33,6 +34,12 @@ data class VideoDetails(
     val videoStreamUrl: String? = null,
     /** Selectable resolutions (unmuxed streams: quality = which URL loads). */
     val videoStreams: List<VideoStreamOption> = emptyList(),
+    /**
+     * Per-request rewrite for the source the resolver picked (muxed or
+     * unmuxed). Must be applied to every HTTP request the player makes for
+     * it — plugin-signed media URLs are client-bound.
+     */
+    val videoRequestModifier: StreamRequestModifier? = null,
 )
 
 /**
@@ -46,6 +53,8 @@ data class VideoAudioTrack(
     val language: String?,
     val url: String,
     val original: Boolean,
+    /** Plugin-provided request rewrite (see [VideoDetails.videoRequestModifier]). */
+    val requestModifier: StreamRequestModifier? = null,
 )
 
 /**
@@ -56,6 +65,8 @@ data class VideoStreamOption(
     val height: Int,
     val width: Int,
     val url: String,
+    /** Plugin-provided request rewrite (see [VideoDetails.videoRequestModifier]). */
+    val requestModifier: StreamRequestModifier? = null,
 )
 
 /**
@@ -67,5 +78,7 @@ data class VideoStreamOption(
 data class SubtitleSource(
     val name: String,
     val format: String?,
-    val contentUri: suspend () -> Uri?
+    val contentUri: suspend () -> Uri?,
+    /** Request rewrite for the subtitle fetch (client-bound URLs). */
+    val requestModifier: StreamRequestModifier? = null,
 )

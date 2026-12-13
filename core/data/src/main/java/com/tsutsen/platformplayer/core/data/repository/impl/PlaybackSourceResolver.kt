@@ -81,22 +81,30 @@ internal class PlaybackSourceResolver(
      * Null when the video has no supported subtitle.
      */
     suspend fun buildAllSubtitleMediaSource(subtitles: List<SubtitleSource>): MediaSource? {
-        val configs =
+        val sources =
             subtitles.mapNotNull { subtitle ->
                 val format = subtitle.format?.lowercase() ?: return@mapNotNull null
                 if (format !in SUPPORTED_SUBTITLE_FORMATS) return@mapNotNull null
                 val uri = runCatching { subtitle.contentUri() }.getOrNull() ?: return@mapNotNull null
-                MediaItem.SubtitleConfiguration
-                    .Builder(uri)
-                    .setId("sub_${subtitle.name}")
-                    .setLabel(subtitle.name)
-                    .setMimeType(subtitle.format)
-                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                    .build()
+                val config =
+                    MediaItem.SubtitleConfiguration
+                        .Builder(uri)
+                        .setId("sub_${subtitle.name}")
+                        .setLabel(subtitle.name)
+                        .setMimeType(subtitle.format)
+                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                        .build()
+                // Each track keeps its own request modifier: the subtitle
+                // URL is client-bound exactly like the video URL.
+                SingleSampleMediaSource
+                    .Factory(
+                        DefaultDataSource.Factory(
+                            context,
+                            createHttpDataSourceFactory(subtitle.requestModifier),
+                        ),
+                    ).createMediaSource(config, C.TIME_UNSET)
             }
-        if (configs.isEmpty()) return null
-        val factory = SingleSampleMediaSource.Factory(DefaultDataSource.Factory(context, createHttpDataSourceFactory()))
-        val sources = configs.map { factory.createMediaSource(it, C.TIME_UNSET) }
+        if (sources.isEmpty()) return null
         return if (sources.size == 1) sources[0] else MergingMediaSource(true, *sources.toTypedArray())
     }
 
@@ -131,11 +139,25 @@ internal class PlaybackSourceResolver(
             sourceIconUrl = details.sourceIconUrl,
         )
 
-    fun createHttpDataSourceFactory(): DefaultHttpDataSource.Factory =
-        DefaultHttpDataSource
-            .Factory()
-            .setUserAgent("Bluejay/1.0")
-            .setAllowCrossProtocolRedirects(true)
+    /**
+     * HTTP factory for a media source. [modifier] (when the plugin provides
+     * one) rewrites every request — URL query parameters and client-bound
+     * User-Agent headers — before it is opened.
+     */
+    fun createHttpDataSourceFactory(
+        modifier: com.tsutsen.platformplayer.core.data.datasource.StreamRequestModifier? = null,
+    ): androidx.media3.datasource.DataSource.Factory {
+        val base =
+            DefaultHttpDataSource
+                .Factory()
+                .setUserAgent("Bluejay/1.0")
+                .setAllowCrossProtocolRedirects(true)
+        return if (modifier != null) {
+            com.tsutsen.platformplayer.core.data.datasource.ModifierHttpDataSource.Factory(base, modifier)
+        } else {
+            base
+        }
+    }
 
     fun createMediaSourceFromUrl(url: String): MediaSource {
         Log.i(logTag, "createMediaSourceFromUrl() called with URL: $url")

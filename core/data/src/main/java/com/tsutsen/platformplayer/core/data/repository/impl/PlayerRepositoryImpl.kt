@@ -159,6 +159,9 @@ class PlayerRepositoryImpl(
     private var currentVideoStreams: List<VideoStreamOption> = emptyList()
     private var currentVideoStreamUrl: String? = null
 
+    /** Request rewrite of the loaded video source (muxed or unmuxed). */
+    private var currentVideoRequestModifier: com.tsutsen.platformplayer.core.data.datasource.StreamRequestModifier? = null
+
     /** Pre-merged subtitle sources of the current video (built by [sourceResolver]). */
     private var currentSubtitleSource: MediaSource? = null
 
@@ -476,6 +479,11 @@ class PlayerRepositoryImpl(
                 currentAudioTracks = resolution.videoDetails?.audioTracks ?: emptyList()
                 currentVideoStreams = resolution.videoDetails?.videoStreams ?: emptyList()
                 currentVideoStreamUrl = resolution.videoDetails?.videoStreamUrl
+                currentVideoRequestModifier =
+                    resolution.videoDetails?.videoRequestModifier
+                        ?: currentVideoStreams
+                            .firstOrNull { it.url == currentVideoStreamUrl }
+                            ?.requestModifier
                 _seekThumbnails.value = resolution.seekThumbnails
                 // Unmuxed streams: the loaded file IS the quality — seed the
                 // options and highlight the actually-loaded resolution
@@ -839,13 +847,20 @@ class PlayerRepositoryImpl(
                         ?: currentAudioTracks.firstOrNull() ?: return@withContext null
                 val positionBefore = player.currentPosition
                 val wasReady = player.playWhenReady
+                // Each stream keeps the plugin's request modifier (signed,
+                // client-bound URLs and rotating request parameters).
+                val videoModifier =
+                    currentVideoStreams
+                        .firstOrNull { it.url == vUrl }
+                        ?.requestModifier
+                        ?: currentVideoRequestModifier
                 val videoSource =
                     ProgressiveMediaSource
-                        .Factory(sourceResolver.createHttpDataSourceFactory())
+                        .Factory(sourceResolver.createHttpDataSourceFactory(videoModifier))
                         .createMediaSource(MediaItem.fromUri(Uri.parse(vUrl)))
                 val audioSource =
                     ProgressiveMediaSource
-                        .Factory(sourceResolver.createHttpDataSourceFactory())
+                        .Factory(sourceResolver.createHttpDataSourceFactory(audio.requestModifier))
                         .createMediaSource(MediaItem.fromUri(Uri.parse(audio.url)))
                 val base = MergingMediaSource(true, videoSource, audioSource)
                 // Subtitle toggles are track-selection changes over the
@@ -946,6 +961,7 @@ class PlayerRepositoryImpl(
         sessionManager.releasePlayer()
         currentPrimarySource = null
         currentSubtitles = emptyList()
+        currentVideoRequestModifier = null
         currentSourceExpiresAtMs = null
         Log.i(TAG, "Source recovery telemetry: ${sourceRecoveryTelemetry.snapshot()}")
         _playerState.update {
