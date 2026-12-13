@@ -67,6 +67,9 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
             }
             
             Log.i(TAG, "Fetched ${comments.size} comments (${comments.count { it.replyCount > 0 }} with replies)")
+            comments.filter { it.replyCount > 0 }.forEach {
+                Log.i(TAG, "has-replies: ${it.author} count=${it.replyCount}")
+            }
             comments
         } catch (e: Exception) {
             Log.e(TAG, "Failed to fetch comments", e)
@@ -96,6 +99,9 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
             }
             
             Log.i(TAG, "Loaded ${comments.size} more comments")
+            comments.filter { it.replyCount > 0 }.forEach {
+                Log.i(TAG, "has-replies: ${it.author} count=${it.replyCount}")
+            }
             comments
         } catch (e: Exception) {
             Log.e(TAG, "Failed to load more comments", e)
