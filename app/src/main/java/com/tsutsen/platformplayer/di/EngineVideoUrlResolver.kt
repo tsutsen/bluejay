@@ -676,7 +676,7 @@ class EngineVideoUrlResolver
             val modifier = runCatching { jsSource.getRequestModifier() }.getOrNull() ?: return null
             return StreamRequestModifier { url, headers ->
                 val request = modifier.modifyRequest(url, headers)
-                ModifiedStreamRequest(request.url, request.headers)
+                ModifiedStreamRequest(request.url ?: url, request.headers)
             }
         }
 
