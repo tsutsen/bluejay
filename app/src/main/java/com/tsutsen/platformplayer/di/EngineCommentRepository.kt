@@ -66,7 +66,7 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
                 }
             }
             
-            Log.i(TAG, "Fetched ${comments.size} comments")
+            Log.i(TAG, "Fetched ${comments.size} comments (${comments.count { it.replyCount > 0 }} with replies)")
             comments
         } catch (e: Exception) {
             Log.e(TAG, "Failed to fetch comments", e)
@@ -138,6 +138,13 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
     override suspend fun getReplies(contentUrl: String, commentId: String): List<CommentItem> {
         return try {
             val comment = commentObjects[commentId] ?: return emptyList()
+            Log.i(
+                TAG,
+                "Fetching replies for $commentId (continuation=${
+                    (comment as? com.tsutsen.platformplayer.api.media.platforms.js.models.JSComment)
+                        ?.context?.containsKey("replyContinuation")
+                }, count=${comment.replyCount})",
+            )
             val pager = StatePlatform.instance.getSubComments(comment)
             pager.nextPage()
             val comments = mutableListOf<CommentItem>()
