@@ -1,5 +1,11 @@
 package com.tsutsen.platformplayer.feature.player.impl
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -162,8 +168,7 @@ internal fun CommentCard(
                 )
                 val toggleText =
                     when {
-                        repliesExpanded && replies.isNotEmpty() ->
-                            stringResource(R.string.player_hide_replies)
+                        repliesExpanded -> stringResource(R.string.player_hide_replies)
                         replyCount > 0 ->
                             pluralStringResource(R.plurals.player_view_replies, replyCount, replyCount)
                         else -> null
@@ -184,9 +189,19 @@ internal fun CommentCard(
                 }
             }
 
-            if (repliesExpanded && replies.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            AnimatedVisibility(
+                visible = repliesExpanded && replies.isNotEmpty(),
+                enter =
+                    expandVertically(animationSpec = tween(durationMillis = 220)) +
+                        fadeIn(animationSpec = tween(durationMillis = 140)),
+                exit =
+                    shrinkVertically(animationSpec = tween(durationMillis = 180)) +
+                        fadeOut(animationSpec = tween(durationMillis = 100)),
+            ) {
+                Column(
+                    modifier = Modifier.padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     replies.forEach { reply ->
                         CommentReplyRow(
                             reply = reply,
