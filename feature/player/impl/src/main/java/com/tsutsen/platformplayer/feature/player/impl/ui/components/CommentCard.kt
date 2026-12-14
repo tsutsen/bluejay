@@ -142,10 +142,11 @@ internal fun CommentCard(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            // Like label pinned to the right side of the card.
+            // Like count and the reply toggle share one row (same height,
+            // same text style) — likes on the left, replies on the right.
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End,
             ) {
                 Icon(
                     imageVector = Icons.Default.ThumbUp,
@@ -159,9 +160,31 @@ internal fun CommentCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val toggleText =
+                    when {
+                        repliesExpanded && replies.isNotEmpty() ->
+                            stringResource(R.string.player_hide_replies)
+                        replyCount > 0 ->
+                            pluralStringResource(R.plurals.player_view_replies, replyCount, replyCount)
+                        else -> null
+                    }
+                if (toggleText != null) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    RepliesToggle(
+                        text = toggleText,
+                        onClick = {
+                            if (repliesExpanded) {
+                                repliesExpanded = false
+                            } else {
+                                repliesExpanded = true
+                                if (replies.isEmpty()) onShowReplies?.invoke()
+                            }
+                        },
+                    )
+                }
             }
 
-            if (replies.isNotEmpty() && repliesExpanded) {
+            if (repliesExpanded && replies.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     replies.forEach { reply ->
@@ -172,18 +195,6 @@ internal fun CommentCard(
                         )
                     }
                 }
-                RepliesToggle(
-                    text = stringResource(R.string.player_hide_replies),
-                    onClick = { repliesExpanded = false },
-                )
-            } else if (replyCount > 0) {
-                RepliesToggle(
-                    text = pluralStringResource(R.plurals.player_view_replies, replyCount, replyCount),
-                    onClick = {
-                        repliesExpanded = true
-                        if (replies.isEmpty()) onShowReplies?.invoke()
-                    },
-                )
             }
         }
     }
@@ -201,14 +212,13 @@ private fun RepliesToggle(
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.primary,
         modifier =
             Modifier
-                .padding(top = 4.dp)
                 .clip(RoundedCornerShape(4.dp))
                 .clickable(onClick = onClick)
-                .padding(horizontal = 2.dp, vertical = 4.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
     )
 }
 
