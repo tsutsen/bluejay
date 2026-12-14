@@ -156,19 +156,34 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
             )
             val pager = StatePlatform.instance.getSubComments(comment)
             // Same initial-page rule as getComments: the returned pager
-            // already carries the first reply page.
+            // already carries the first reply page. Then walk every
+            // continuation page — the plugin returns replies ~10 at a time,
+            // so a "23 replies" thread otherwise stopped at 10.
             var results = pager.getResults()
             if (results.isEmpty() && pager.hasMorePages()) {
                 pager.nextPage()
                 results = pager.getResults()
             }
-            val replies = mapAll(results)
-            Log.i(TAG, "Fetched ${replies.size} replies for $commentId")
+            val collected = results.filterIsInstance<IPlatformComment>().toMutableList()
+            val wanted = comment.replyCount?.takeIf { it > 0 } ?: Int.MAX_VALUE
+            while (pager.hasMorePages() && collected.size < wanted && collected.size < MAX_REPLIES) {
+                pager.nextPage()
+                val page = pager.getResults().filterIsInstance<IPlatformComment>()
+                if (page.isEmpty()) break
+                collected += page
+            }
+            val replies = mapAll(collected)
+            Log.i(TAG, "Fetched ${replies.size} replies for $commentId (wanted $wanted)")
             replies
         } catch (e: Exception) {
             Log.e(TAG, "Failed to fetch replies", e)
             emptyList()
         }
+    }
+
+    private companion object {
+        /** Safety cap for a runaway reply continuation chain. */
+        const val MAX_REPLIES = 1_000
     }
 
     private fun extractLikesDislikes(rating: IRating?): Pair<Long?, Long?> {

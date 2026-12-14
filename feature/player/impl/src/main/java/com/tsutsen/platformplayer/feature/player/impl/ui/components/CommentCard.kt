@@ -1,6 +1,7 @@
 package com.tsutsen.platformplayer.feature.player.impl
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
@@ -60,6 +65,10 @@ internal fun CommentCard(
     onTimestampClick: ((Long) -> Unit)? = null,
     onLinkClick: ((String) -> Unit)? = null,
 ) {
+    // Replies can be collapsed again after being expanded; the state lives
+    // per comment (the host list keys by comment id).
+    var repliesExpanded by remember { mutableStateOf(false) }
+
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(BluejayTokens().radius.md),
@@ -154,9 +163,9 @@ internal fun CommentCard(
                 )
             }
 
-            if (replies.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (replies.isNotEmpty() && repliesExpanded) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     replies.forEach { reply ->
                         CommentReplyRow(
                             reply = reply,
@@ -165,20 +174,44 @@ internal fun CommentCard(
                         )
                     }
                 }
-            } else if (replyCount > 0 && onShowReplies != null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                TextButton(
-                    onClick = onShowReplies,
-                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-                ) {
-                    Text(
-                        text = pluralStringResource(R.plurals.player_view_replies, replyCount, replyCount),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
+                RepliesToggle(
+                    text = stringResource(R.string.player_hide_replies),
+                    onClick = { repliesExpanded = false },
+                )
+            } else if (replyCount > 0) {
+                RepliesToggle(
+                    text = pluralStringResource(R.plurals.player_view_replies, replyCount, replyCount),
+                    onClick = {
+                        repliesExpanded = true
+                        if (replies.isEmpty()) onShowReplies?.invoke()
+                    },
+                )
             }
         }
     }
+}
+
+/**
+ * Compact reply toggle. A Material TextButton has a 48 dp minimum height,
+ * which left a lot of empty space under short comments; this is a plain
+ * clickable label with a small vertical touch area.
+ */
+@Composable
+private fun RepliesToggle(
+    text: String,
+    onClick: () -> Unit,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier =
+            Modifier
+                .padding(top = 4.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 2.dp, vertical = 4.dp),
+    )
 }
 
 /**

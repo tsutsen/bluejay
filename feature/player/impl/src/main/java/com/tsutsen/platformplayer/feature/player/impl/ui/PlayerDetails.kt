@@ -323,7 +323,7 @@ internal fun PlayerDetails(
                         )
                     }
                 }
-                itemsIndexed(state.comments) { index, comment ->
+                itemsIndexed(state.comments, key = { _, comment -> comment.id }) { index, comment ->
                     CommentCard(
                         username = comment.author,
                         timeAgo = formatRelativeTime(comment.publishedAtMs),

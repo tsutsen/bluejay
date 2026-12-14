@@ -115,6 +115,7 @@
         <item quantity="one">View %d reply</item>
         <item quantity="other">View %d replies</item>
     </plurals>
+    <string name="player_hide_replies">Hide replies</string>
     <string name="player_load_more_recommendations">Load more recommendations</string>
     <string name="player_live">LIVE</string>
     <string name="player_live_elapsed">LIVE • %1$s</string>
