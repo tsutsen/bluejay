@@ -48,11 +48,16 @@ class LoginWebViewClient : WebViewClient {
 
     private val headersFoundMap: HashMap<String, HashMap<String, String>> = hashMapOf();
     private val cookiesFoundMap = hashMapOf<String, HashMap<String, String>>();
+    private val interceptCounter = java.util.concurrent.atomic.AtomicInteger();
     private var urlFound = false;
 
+    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+        Logger.i(TAG, "Login page started: $url")
+        super.onPageStarted(view, url, favicon)
+    }
+
     override fun onPageFinished(view: WebView?, url: String?) {
-        if(BuildConfig.DEBUG)
-            Logger.i(TAG, "Login Url Page: " + url);
+        Logger.i(TAG, "Login Url Page: " + url);
         super.onPageFinished(view, url);
         // YouTube's login ends on a profile chooser that normally needs one
         // extra tap. Arm the watcher on every page so switcher navigations
@@ -61,10 +66,39 @@ class LoginWebViewClient : WebViewClient {
         onPageLoaded.emit(view, url);
     }
 
+    override fun onReceivedError(
+        view: WebView?,
+        request: WebResourceRequest?,
+        error: android.webkit.WebResourceError?,
+    ) {
+        Logger.e(
+            TAG,
+            "Login load error: ${error?.errorCode} ${error?.description} url=${request?.url} main=${request?.isForMainFrame}",
+        )
+        super.onReceivedError(view, request, error)
+    }
+
+    override fun onReceivedHttpError(
+        view: WebView?,
+        request: WebResourceRequest?,
+        errorResponse: WebResourceResponse?,
+    ) {
+        Logger.w(
+            TAG,
+            "Login HTTP error: ${errorResponse?.statusCode} ${errorResponse?.reasonPhrase} url=${request?.url} main=${request?.isForMainFrame}",
+        )
+        super.onReceivedHttpError(view, request, errorResponse)
+    }
+
     //TODO: Use new WebViewRequirementExtractor when time to test extensively
     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
         if(request == null)
             return super.shouldInterceptRequest(view, request as WebResourceRequest?);
+
+        val interceptCount = interceptCounter.getAndIncrement()
+        if (interceptCount < 15) {
+            Logger.i(TAG, "intercept #$interceptCount ${request.method} ${request.url}")
+        }
 
         if (_authConfig.allowedDomains != null && !_authConfig.allowedDomains.contains(request.url.host)) {
             return null;

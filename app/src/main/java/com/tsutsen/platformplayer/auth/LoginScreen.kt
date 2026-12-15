@@ -11,7 +11,9 @@ import android.annotation.SuppressLint
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.*
@@ -30,6 +32,7 @@ import com.tsutsen.platformplayer.api.media.platforms.js.SourceAuth
 import com.tsutsen.platformplayer.api.media.platforms.js.SourcePluginConfig
 import com.tsutsen.platformplayer.logging.Logger
 import com.tsutsen.platformplayer.others.LoginWebViewClient
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val TAG = "LoginScreen"
@@ -71,9 +74,15 @@ fun LoginScreen(
             val loginUrl = config.authentication?.loginUrl ?: config.sourceUrl
                 ?: throw IllegalStateException("No login URL configured for ${config.name}")
             
-            Logger.i(TAG, "Loading login URL: $loginUrl")
+            Logger.i(TAG, "Loading login URL: $loginUrl UA=${webView.settings.userAgentString}")
             webView.loadUrl(loginUrl)
             isLoading = false
+            delay(6000)
+            webView.evaluateJavascript(
+                "JSON.stringify({title:document.title,ready:document.readyState," +
+                    "href:location.href,text:(document.body?document.body.innerText:'').slice(0,200)," +
+                    "html:(document.documentElement?document.documentElement.outerHTML.length:0)})"
+            ) { value -> Logger.i(TAG, "Page state after 6s: $value") }
         } catch (e: Exception) {
             errorMessage = e.message
             isLoading = false
@@ -119,6 +128,16 @@ fun LoginScreen(
                         webView.settings.domStorageEnabled = true
                         CookieManager.getInstance().setAcceptCookie(true)
                         webView.webViewClient = webViewClient
+                        webView.webChromeClient = object : WebChromeClient() {
+                            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                                Logger.w(TAG, "console[${m.messageLevel()}] ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                                return true
+                            }
+
+                            override fun onReceivedTitle(view: WebView?, title: String?) {
+                                Logger.i(TAG, "page title: $title")
+                            }
+                        }
                         webView.settings.useWideViewPort = true
                         webView.settings.loadWithOverviewMode = true
 
