@@ -14,4 +14,6 @@ data class CommentItem(
     val publishedAtMs: Long?,
     /** Replies loaded on demand ("View N replies"); empty until asked. */
     val replies: List<CommentItem> = emptyList(),
+    /** True while more reply pages are still being fetched. */
+    val repliesLoading: Boolean = false,
 ) : Parcelable

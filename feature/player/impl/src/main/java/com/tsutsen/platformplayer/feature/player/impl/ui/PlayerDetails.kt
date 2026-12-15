@@ -333,6 +333,7 @@ internal fun PlayerDetails(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         replyCount = comment.replyCount,
                         replies = comment.replies,
+                        repliesLoading = comment.repliesLoading,
                         onShowReplies = { onShowReplies(comment.id) },
                         onTimestampClick = onTimestampClick,
                         onLinkClick = onLinkClick,

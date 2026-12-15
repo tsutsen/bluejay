@@ -10,6 +10,10 @@ import com.tsutsen.platformplayer.core.model.CommentItem
 import com.tsutsen.platformplayer.states.*
 import com.tsutsen.platformplayer.states.StatePlatform
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -144,42 +148,52 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
         }
     }
 
-    override suspend fun getReplies(contentUrl: String, commentId: String): List<CommentItem> {
-        return try {
-            val comment = commentObjects[commentId] ?: return emptyList()
-            Log.i(
-                TAG,
-                "Fetching replies for $commentId (continuation=${
-                    (comment as? com.tsutsen.platformplayer.api.media.platforms.js.models.JSComment)
-                        ?.context?.containsKey("replyContinuation")
-                }, count=${comment.replyCount})",
-            )
-            val pager = StatePlatform.instance.getSubComments(comment)
-            // Same initial-page rule as getComments: the returned pager
-            // already carries the first reply page. Then walk every
-            // continuation page — the plugin returns replies ~10 at a time,
-            // so a "23 replies" thread otherwise stopped at 10.
-            var results = pager.getResults()
-            if (results.isEmpty() && pager.hasMorePages()) {
-                pager.nextPage()
-                results = pager.getResults()
+    override fun getReplies(contentUrl: String, commentId: String): Flow<List<CommentItem>> =
+        flow {
+            try {
+                val comment = commentObjects[commentId] ?: return@flow
+                Log.i(
+                    TAG,
+                    "Fetching replies for $commentId (continuation=${
+                        (comment as? com.tsutsen.platformplayer.api.media.platforms.js.models.JSComment)
+                            ?.context?.containsKey("replyContinuation")
+                    }, count=${comment.replyCount})",
+                )
+                val pager = StatePlatform.instance.getSubComments(comment)
+                // Same initial-page rule as getComments: the returned pager
+                // already carries the first reply page. Then walk every
+                // continuation page — the plugin returns replies ~10 at a time,
+                // so a "23 replies" thread otherwise stopped at 10.
+                var results = pager.getResults()
+                if (results.isEmpty() && pager.hasMorePages()) {
+                    pager.nextPage()
+                    results = pager.getResults()
+                }
+                val wanted = comment.replyCount?.takeIf { it > 0 } ?: Int.MAX_VALUE
+                var totalFetched = 0
+                val mapped = mutableListOf<CommentItem>()
+
+                fun emitPage(page: List<IPlatformComment>) {
+                    if (page.isEmpty()) return
+                    // Map each new page once so earlier replies keep their ids
+                    // (and keyed UI state) across emissions.
+                    mapped += mapAll(page)
+                    totalFetched += page.size
+                    emit(mapped.toList())
+                }
+
+                emitPage(results.filterIsInstance<IPlatformComment>())
+                while (pager.hasMorePages() && totalFetched < wanted && totalFetched < MAX_REPLIES) {
+                    pager.nextPage()
+                    val page = pager.getResults().filterIsInstance<IPlatformComment>()
+                    if (page.isEmpty()) break
+                    emitPage(page)
+                }
+                Log.i(TAG, "Fetched ${mapped.size} replies for $commentId (wanted $wanted)")
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to fetch replies", e)
             }
-            val collected = results.filterIsInstance<IPlatformComment>().toMutableList()
-            val wanted = comment.replyCount?.takeIf { it > 0 } ?: Int.MAX_VALUE
-            while (pager.hasMorePages() && collected.size < wanted && collected.size < MAX_REPLIES) {
-                pager.nextPage()
-                val page = pager.getResults().filterIsInstance<IPlatformComment>()
-                if (page.isEmpty()) break
-                collected += page
-            }
-            val replies = mapAll(collected)
-            Log.i(TAG, "Fetched ${replies.size} replies for $commentId (wanted $wanted)")
-            replies
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to fetch replies", e)
-            emptyList()
-        }
-    }
+        }.flowOn(Dispatchers.IO)
 
     private companion object {
         /** Safety cap for a runaway reply continuation chain. */

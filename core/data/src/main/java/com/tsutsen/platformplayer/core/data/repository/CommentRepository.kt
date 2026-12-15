@@ -1,6 +1,7 @@
 package com.tsutsen.platformplayer.core.data.repository
 
 import com.tsutsen.platformplayer.core.model.CommentItem
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Repository interface for fetching video comments.
@@ -16,8 +17,10 @@ interface CommentRepository {
     suspend fun loadMoreComments(contentUrl: String): List<CommentItem>
 
     /**
-     * Replies to one already-loaded comment. Empty when the platform does
-     * not expose replies or the comment is gone.
+     * Replies to one already-loaded comment, streamed page by page so the
+     * caller can render them progressively. Emits the accumulated replies
+     * after each page arrives; completes empty when the platform does not
+     * expose replies or the comment is gone.
      */
-    suspend fun getReplies(contentUrl: String, commentId: String): List<CommentItem>
+    fun getReplies(contentUrl: String, commentId: String): Flow<List<CommentItem>>
 }

@@ -1,6 +1,7 @@
 package com.tsutsen.platformplayer.feature.player.impl
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import com.tsutsen.platformplayer.core.designsystem.icon.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -65,6 +67,8 @@ internal fun CommentCard(
     replyCount: Int = 0,
     /** Loaded replies ("View N replies" was tapped). */
     replies: List<CommentItem> = emptyList(),
+    /** True while reply pages are still arriving. */
+    repliesLoading: Boolean = false,
     onShowReplies: (() -> Unit)? = null,
     onTimestampClick: ((Long) -> Unit)? = null,
     onLinkClick: ((String) -> Unit)? = null,
@@ -190,7 +194,9 @@ internal fun CommentCard(
             }
 
             AnimatedVisibility(
-                visible = repliesExpanded && replies.isNotEmpty(),
+                // Expand as soon as the toggle is tapped; the contents load
+                // progressively (loading row first, then one page at a time).
+                visible = repliesExpanded,
                 enter =
                     expandVertically(animationSpec = tween(durationMillis = 220)) +
                         fadeIn(animationSpec = tween(durationMillis = 140)),
@@ -199,19 +205,44 @@ internal fun CommentCard(
                         fadeOut(animationSpec = tween(durationMillis = 100)),
             ) {
                 Column(
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(top = 6.dp).animateContentSize(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    replies.forEach { reply ->
-                        CommentReplyRow(
-                            reply = reply,
-                            onTimestampClick = onTimestampClick,
-                            onLinkClick = onLinkClick,
-                        )
+                    if (replies.isNotEmpty()) {
+                        replies.forEach { reply ->
+                            CommentReplyRow(
+                                reply = reply,
+                                onTimestampClick = onTimestampClick,
+                                onLinkClick = onLinkClick,
+                            )
+                        }
+                        if (repliesLoading) {
+                            RepliesLoadingRow()
+                        }
+                    } else if (repliesLoading) {
+                        RepliesLoadingRow()
                     }
                 }
             }
         }
+    }
+}
+
+/** Small inline spinner shown while reply pages arrive. */
+@Composable
+private fun RepliesLoadingRow() {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(14.dp),
+            strokeWidth = 2.dp,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = stringResource(R.string.player_loading_replies),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

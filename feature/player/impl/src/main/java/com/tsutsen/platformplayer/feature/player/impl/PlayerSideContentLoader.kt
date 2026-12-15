@@ -5,6 +5,7 @@ import com.tsutsen.platformplayer.core.data.repository.CommentRepository
 import com.tsutsen.platformplayer.core.data.repository.PlayerRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -46,30 +47,58 @@ internal class PlayerSideContentLoader(
     }
 
     /**
-     * "View N replies": fetch one comment's replies and attach them to that
-     * comment in the shared state (the UI renders [CommentItem.replies]).
+     * "View N replies": mark the thread as loading immediately (so the card
+     * expands with a spinner before the network answers), then collect the
+     * repository's per-page flow and append each page as it arrives.
      */
     fun loadReplies(contentUrl: String, commentId: String) {
         val current = playerRepository.playerState.value
         if (current.currentVideo?.url != contentUrl) return
-        if (current.comments.any { it.id == commentId && it.replies.isNotEmpty() }) return
+        val target = current.comments.firstOrNull { it.id == commentId } ?: return
+        if (target.replies.isNotEmpty() || target.repliesLoading) return
+
+        // Synchronous so the very next frame shows the expanded loading row.
+        playerRepository.setVideoExtras(
+            current.comments.map {
+                if (it.id == commentId) it.copy(repliesLoading = true) else it
+            },
+            current.recommendations,
+        )
+
         scope.launch {
             try {
-                val replies =
-                    withContext(Dispatchers.IO) {
-                        commentRepository.getReplies(contentUrl, commentId)
-                    }
-                val latest = playerRepository.playerState.value
-                // A faster switch to a new video supersedes this request.
-                if (latest.currentVideo?.url != contentUrl) return@launch
-                playerRepository.setVideoExtras(
-                    latest.comments.map { comment ->
-                        if (comment.id == commentId) comment.copy(replies = replies) else comment
-                    },
-                    latest.recommendations,
-                )
+                commentRepository.getReplies(contentUrl, commentId).collect { replies ->
+                    val latest = playerRepository.playerState.value
+                    if (latest.currentVideo?.url != contentUrl) return@collect
+                    playerRepository.setVideoExtras(
+                        latest.comments.map { comment ->
+                            if (comment.id == commentId) {
+                                comment.copy(replies = replies, repliesLoading = true)
+                            } else {
+                                comment
+                            }
+                        },
+                        latest.recommendations,
+                    )
+                }
             } catch (e: Exception) {
                 Log.e("PlayerViewModel", "Failed to load replies", e)
+            } finally {
+                // Flow finished (or failed): keep whatever pages arrived and
+                // clear the loading flag.
+                val latest = playerRepository.playerState.value
+                if (latest.currentVideo?.url == contentUrl) {
+                    playerRepository.setVideoExtras(
+                        latest.comments.map { comment ->
+                            if (comment.id == commentId) {
+                                comment.copy(repliesLoading = false)
+                            } else {
+                                comment
+                            }
+                        },
+                        latest.recommendations,
+                    )
+                }
             }
         }
     }
