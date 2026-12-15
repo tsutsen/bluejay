@@ -14,6 +14,7 @@ import android.os.Looper
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.*
@@ -32,8 +33,6 @@ import com.tsutsen.platformplayer.api.media.platforms.js.SourceAuth
 import com.tsutsen.platformplayer.api.media.platforms.js.SourcePluginConfig
 import com.tsutsen.platformplayer.logging.Logger
 import com.tsutsen.platformplayer.others.LoginWebViewClient
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private const val TAG = "LoginScreen"
 
@@ -50,6 +49,10 @@ fun LoginScreen(
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
+    val loginUrl =
+        remember(config) {
+            config.authentication?.loginUrl ?: config.sourceUrl
+        }
 
     LaunchedEffect(webViewClient) {
         webViewClient.onLogin.subscribe { auth ->
@@ -67,26 +70,11 @@ fun LoginScreen(
         }
     }
 
-    // Load the login URL once the WebView is ready
-    LaunchedEffect(webViewRef.value) {
-        val webView = webViewRef.value ?: return@LaunchedEffect
-        try {
-            val loginUrl = config.authentication?.loginUrl ?: config.sourceUrl
-                ?: throw IllegalStateException("No login URL configured for ${config.name}")
-            
-            Logger.i(TAG, "Loading login URL: $loginUrl UA=${webView.settings.userAgentString}")
-            webView.loadUrl(loginUrl)
+    LaunchedEffect(loginUrl) {
+        if (loginUrl == null) {
+            errorMessage = "No login URL configured for ${config.name}"
             isLoading = false
-            delay(6000)
-            webView.evaluateJavascript(
-                "JSON.stringify({title:document.title,ready:document.readyState," +
-                    "href:location.href,text:(document.body?document.body.innerText:'').slice(0,200)," +
-                    "html:(document.documentElement?document.documentElement.outerHTML.length:0)})"
-            ) { value -> Logger.i(TAG, "Page state after 6s: $value") }
-        } catch (e: Exception) {
-            errorMessage = e.message
-            isLoading = false
-            Logger.e(TAG, "Failed to load login URL", e)
+            Logger.e(TAG, "No login URL configured for ${config.name}")
         }
     }
 
@@ -123,10 +111,19 @@ fun LoginScreen(
                 // WebView for login
                 AndroidView(
                     factory = { ctx ->
+                        WebView.setWebContentsDebuggingEnabled(true)
                         val webView = WebView(ctx)
                         webView.settings.javaScriptEnabled = true
                         webView.settings.domStorageEnabled = true
+                        webView.settings.databaseEnabled = true
+                        webView.settings.allowFileAccess = true
+                        webView.settings.allowContentAccess = true
+                        webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        webView.settings.setSupportMultipleWindows(true)
+                        webView.settings.useWideViewPort = true
+                        webView.settings.loadWithOverviewMode = true
                         CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
                         webView.webViewClient = webViewClient
                         webView.webChromeClient = object : WebChromeClient() {
                             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
@@ -138,8 +135,6 @@ fun LoginScreen(
                                 Logger.i(TAG, "page title: $title")
                             }
                         }
-                        webView.settings.useWideViewPort = true
-                        webView.settings.loadWithOverviewMode = true
 
                         // Set custom user agent if configured
                         config.authentication?.userAgent?.let { ua ->
@@ -148,6 +143,11 @@ fun LoginScreen(
 
                         // Store reference for URL loading
                         webViewRef.value = webView
+                        if (loginUrl != null) {
+                            Logger.i(TAG, "Loading login URL: $loginUrl UA=${webView.settings.userAgentString}")
+                            webView.loadUrl(loginUrl)
+                        }
+                        isLoading = false
                         webView
                     },
                     modifier = Modifier.fillMaxSize(),
