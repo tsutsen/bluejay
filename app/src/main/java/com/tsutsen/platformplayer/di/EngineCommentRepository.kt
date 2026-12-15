@@ -173,7 +173,7 @@ class EngineCommentRepository @Inject constructor() : CommentRepository {
                 var totalFetched = 0
                 val mapped = mutableListOf<CommentItem>()
 
-                fun emitPage(page: List<IPlatformComment>) {
+                suspend fun emitPage(page: List<IPlatformComment>) {
                     if (page.isEmpty()) return
                     // Map each new page once so earlier replies keep their ids
                     // (and keyed UI state) across emissions.
