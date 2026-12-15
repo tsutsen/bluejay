@@ -120,8 +120,6 @@ fun LoginScreen(
                         webView.settings.allowContentAccess = true
                         webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         webView.settings.setSupportMultipleWindows(true)
-                        webView.settings.useWideViewPort = true
-                        webView.settings.loadWithOverviewMode = true
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
                         webView.webViewClient = webViewClient
