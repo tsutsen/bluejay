@@ -11,22 +11,16 @@ import android.annotation.SuppressLint
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
-import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.lifecycleScope
 import com.tsutsen.platformplayer.core.designsystem.component.LoadingState
 import com.tsutsen.platformplayer.core.designsystem.layout.AppHeader
 import com.tsutsen.platformplayer.api.media.platforms.js.SourceAuth
@@ -44,7 +38,6 @@ fun LoginScreen(
     onLogin: (SourceAuth?) -> Unit,
     onBack: () -> Unit
 ) {
-    val context = LocalContext.current
     val webViewClient = remember { LoginWebViewClient(config) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -111,7 +104,6 @@ fun LoginScreen(
                 // WebView for login
                 AndroidView(
                     factory = { ctx ->
-                        WebView.setWebContentsDebuggingEnabled(true)
                         val webView = WebView(ctx)
                         webView.settings.javaScriptEnabled = true
                         webView.settings.domStorageEnabled = true
@@ -120,29 +112,23 @@ fun LoginScreen(
                         webView.settings.allowContentAccess = true
                         webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         webView.settings.setSupportMultipleWindows(true)
+                        webView.settings.useWideViewPort = true
+                        webView.settings.loadWithOverviewMode = true
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
                         webView.webViewClient = webViewClient
-                        webView.webChromeClient = object : WebChromeClient() {
-                            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
-                                Logger.w(TAG, "console[${m.messageLevel()}] ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
-                                return true
-                            }
-
-                            override fun onReceivedTitle(view: WebView?, title: String?) {
-                                Logger.i(TAG, "page title: $title")
-                            }
-                        }
 
                         // Set custom user agent if configured
                         config.authentication?.userAgent?.let { ua ->
                             webView.settings.userAgentString = ua
                         }
 
-                        // Store reference for URL loading
+                        // Store reference for URL loading and register the
+                        // old-WebView viewport-height workaround before load.
                         webViewRef.value = webView
+                        webViewClient.attach(webView)
                         if (loginUrl != null) {
-                            Logger.i(TAG, "Loading login URL: $loginUrl UA=${webView.settings.userAgentString}")
+                            Logger.i(TAG, "Loading login URL: $loginUrl")
                             webView.loadUrl(loginUrl)
                         }
                         isLoading = false
@@ -150,6 +136,7 @@ fun LoginScreen(
                     },
                     modifier = Modifier.fillMaxSize(),
                     onRelease = { webView ->
+                        webViewClient.release()
                         webView.destroy()
                     }
                 )

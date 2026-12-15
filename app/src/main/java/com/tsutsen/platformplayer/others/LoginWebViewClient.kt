@@ -6,6 +6,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.ScriptHandler
 import com.tsutsen.platformplayer.BuildConfig
 import com.tsutsen.platformplayer.api.http.ManagedHttpClient
 import com.tsutsen.platformplayer.api.media.Serializer
@@ -48,17 +49,27 @@ class LoginWebViewClient : WebViewClient {
 
     private val headersFoundMap: HashMap<String, HashMap<String, String>> = hashMapOf();
     private val cookiesFoundMap = hashMapOf<String, HashMap<String, String>>();
-    private val interceptCounter = java.util.concurrent.atomic.AtomicInteger();
+    private var viewportScript: ScriptHandler? = null;
     private var urlFound = false;
 
-    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-        Logger.i(TAG, "Login page started: $url")
-        super.onPageStarted(view, url, favicon)
+    /** Register the viewport-height workaround before the page starts loading. */
+    fun attach(webView: WebView) {
+        viewportScript = LoginViewportFix.attach(webView);
+    }
+
+    /** Remove the document-start script when the WebView is destroyed. */
+    fun release() {
+        runCatching { viewportScript?.remove() };
+        viewportScript = null;
     }
 
     override fun onPageFinished(view: WebView?, url: String?) {
-        Logger.i(TAG, "Login Url Page: " + url);
+        if(BuildConfig.DEBUG)
+            Logger.i(TAG, "Login Url Page: " + url);
         super.onPageFinished(view, url);
+        // Fallback for WebViews without document-start script support.
+        if (viewportScript == null)
+            view?.let { LoginViewportFix.install(it) }
         // YouTube's login ends on a profile chooser that normally needs one
         // extra tap. Arm the watcher on every page so switcher navigations
         // (including client-side ones) are caught.
@@ -71,10 +82,12 @@ class LoginWebViewClient : WebViewClient {
         request: WebResourceRequest?,
         error: android.webkit.WebResourceError?,
     ) {
-        Logger.e(
-            TAG,
-            "Login load error: ${error?.errorCode} ${error?.description} url=${request?.url} main=${request?.isForMainFrame}",
-        )
+        if (request?.isForMainFrame != false) {
+            Logger.e(
+                TAG,
+                "Login load error: ${error?.errorCode} ${error?.description} url=${request?.url}",
+            )
+        }
         super.onReceivedError(view, request, error)
     }
 
@@ -83,10 +96,12 @@ class LoginWebViewClient : WebViewClient {
         request: WebResourceRequest?,
         errorResponse: WebResourceResponse?,
     ) {
-        Logger.w(
-            TAG,
-            "Login HTTP error: ${errorResponse?.statusCode} ${errorResponse?.reasonPhrase} url=${request?.url} main=${request?.isForMainFrame}",
-        )
+        if (request?.isForMainFrame != false) {
+            Logger.w(
+                TAG,
+                "Login HTTP error: ${errorResponse?.statusCode} ${errorResponse?.reasonPhrase} url=${request?.url}",
+            )
+        }
         super.onReceivedHttpError(view, request, errorResponse)
     }
 
@@ -94,11 +109,6 @@ class LoginWebViewClient : WebViewClient {
     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
         if(request == null)
             return super.shouldInterceptRequest(view, request as WebResourceRequest?);
-
-        val interceptCount = interceptCounter.getAndIncrement()
-        if (interceptCount < 15) {
-            Logger.i(TAG, "intercept #$interceptCount ${request.method} ${request.url}")
-        }
 
         if (_authConfig.allowedDomains != null && !_authConfig.allowedDomains.contains(request.url.host)) {
             return null;
