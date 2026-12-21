@@ -526,6 +526,13 @@ fun AppLayout(
     content: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     navMorphed: Boolean = false,
+    /**
+     * Drop the navigation chrome entirely and let [content] fill the window.
+     * Unlike `config.showNavigation = false` (which keeps the player-morph
+     * choreography running), this is instantaneous - used by the PiP window,
+     * which must show the video only.
+     */
+    forceHideNavigation: Boolean = false,
 ) {
     // Status-bar offset for the content area (edge-to-edge window): ease the
     // content down to the real status-bar inset when the app chrome is
@@ -560,7 +567,7 @@ fun AppLayout(
                     label = "navRailAlpha",
                 )
             Row(modifier = Modifier.fillMaxSize()) {
-                if (config.showNavigation || railWidth > 0.dp) {
+                if (!forceHideNavigation && (config.showNavigation || railWidth > 0.dp)) {
                     Box(
                         modifier =
                             Modifier
@@ -623,31 +630,33 @@ fun AppLayout(
                 // grows by the inset and the bar rests on top of it, still
                 // sliding off the bottom edge when the player morphs to fullscreen.
                 val navBarBottomPx = WindowInsets.systemBars.getBottom(density)
-                Box(
-                    modifier =
-                        Modifier
-                            .layout { measurable, constraints ->
-                                val slot =
-                                    (DockExpandedHeight.toPx() *
-                                        (1f - DockChromeProgress.fullscreen.coerceIn(0f, 1f)))
-                                        .roundToInt() + navBarBottomPx
-                                val placeable = measurable.measure(constraints)
-                                layout(placeable.width, slot) { placeable.place(0, navBarBottomPx) }
-                            }
-                            .graphicsLayer {
-                                alpha = 1f - DockChromeProgress.fullscreen.coerceIn(0f, 1f)
-                            },
-                ) {
-                    FlexibleBottomAppBar(
-                        scrollBehavior = scrollBehavior,
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        contentPadding = PaddingValues(horizontal = 0.dp),
-                        // NavigationBarItems render at the "tall" height;
-                        // the flexible bar's own default (64dp) would clip
-                        // the labels.
-                        expandedHeight = DockExpandedHeight,
-                        content = { navigationContent() },
-                    )
+                if (!forceHideNavigation) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .layout { measurable, constraints ->
+                                    val slot =
+                                        (DockExpandedHeight.toPx() *
+                                            (1f - DockChromeProgress.fullscreen.coerceIn(0f, 1f)))
+                                            .roundToInt() + navBarBottomPx
+                                    val placeable = measurable.measure(constraints)
+                                    layout(placeable.width, slot) { placeable.place(0, navBarBottomPx) }
+                                }
+                                .graphicsLayer {
+                                    alpha = 1f - DockChromeProgress.fullscreen.coerceIn(0f, 1f)
+                                },
+                    ) {
+                        FlexibleBottomAppBar(
+                            scrollBehavior = scrollBehavior,
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            contentPadding = PaddingValues(horizontal = 0.dp),
+                            // NavigationBarItems render at the "tall" height;
+                            // the flexible bar's own default (64dp) would clip
+                            // the labels.
+                            expandedHeight = DockExpandedHeight,
+                            content = { navigationContent() },
+                        )
+                    }
                 }
             }
         }

@@ -962,6 +962,7 @@ private fun bluejayMainActivityContent(
     AppLayout(
         config = config.copy(showNavigation = showNavChrome),
         navMorphed = navMorphed,
+        forceHideNavigation = isPip,
         navigationContent = {
             AppNavigationChrome(
                 items = dockItems,
