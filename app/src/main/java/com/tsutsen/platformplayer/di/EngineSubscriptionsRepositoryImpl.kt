@@ -284,6 +284,7 @@ class EngineSubscriptionsRepositoryImpl
         // carry the real publish date; keep it here and prefer it.
         private val publishedByUrl = java.util.concurrent.ConcurrentHashMap<String, Long>()
         private val durationAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        private val dateLogCount = java.util.concurrent.atomic.AtomicInteger()
         private val durationEnriching = java.util.concurrent.atomic.AtomicBoolean(false)
         // A page landed while a batch was still running: rerun against the
         // current page when that batch finishes instead of dropping it.
@@ -845,6 +846,9 @@ class EngineSubscriptionsRepositoryImpl
                 val duration = result.durationMs
                 if (duration == null || duration <= 0) {
                     durationByUrl[result.url]?.let { result = result.copy(durationMs = it) }
+                }
+                if (dateLogCount.getAndIncrement() < 30) {
+                    Logger.i(TAG, "SUBDATE ${result.url} shown=${result.publishedAt} raw=${video.publishedAt} override=${publishedByUrl[result.url]}")
                 }
                 result
             }
