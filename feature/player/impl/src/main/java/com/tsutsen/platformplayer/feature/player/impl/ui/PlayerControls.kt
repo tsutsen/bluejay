@@ -383,7 +383,11 @@ fun PlayerControls(
                             Modifier
                                 .fillMaxWidth()
                                 .align(Alignment.BottomCenter)
-                                .padding(bottom = 24.dp),
+                                // Same height as the bubble the timeline slider
+                                // draws while dragging: it floats just above
+                                // the slider track (which sits ~70dp above the
+                                // bottom edge in the bar layout).
+                                .padding(bottom = 56.dp),
                     )
                     GestureIndicatorOverlay(
                         badgeState = badgeState,

@@ -62,4 +62,10 @@ object TrackSelectionValues {
 
     /** "Off" — disable subtitles. */
     const val OFF = "Off"
+
+    /**
+     * Highest video height "Auto" targets by default. Users can still pick a
+     * specific resolution (up to 1080p) in Settings > Playback.
+     */
+    const val AUTO_MAX_HEIGHT = 720
 }

@@ -416,9 +416,10 @@ class EngineVideoUrlResolver
         /**
          * The video source [resolveUnmuxedVideoSource] actually loads: the
          * one closest to the configured default resolution. "Auto" targets
-         * [AUTO_MAX_HEIGHT] (1080p) rather than the plugin's first/best
-         * source: unmuxed streams have no ABR to correct a bad initial pick,
-         * and a 4K/VP9 source on a mobile link rebuffers forever.
+         * [TrackSelectionValues.AUTO_MAX_HEIGHT] (720p) rather than the
+         * plugin's first/best source: unmuxed streams have no ABR to correct
+         * a bad initial pick, and a 4K/VP9 source on a mobile link rebuffers
+         * forever. An explicit resolution in Settings overrides it.
          * Distance ties go to the lower height (never silently exceed the
          * default), then original dubs, then bitrate.
          */
@@ -430,7 +431,7 @@ class EngineVideoUrlResolver
             if (sources.isEmpty()) return null
             val defaultHeight =
                 SettingsRepositoryImpl.instance.preferences.value.defaultVideoResolution.removeSuffix("p").toIntOrNull()
-            val targetHeight = defaultHeight ?: AUTO_MAX_HEIGHT
+            val targetHeight = defaultHeight ?: TrackSelectionValues.AUTO_MAX_HEIGHT
             return sources.minWith(
                 compareBy<IVideoUrlSource> { kotlin.math.abs(it.height - targetHeight) }
                     .thenBy { it.height }
@@ -1009,11 +1010,5 @@ class EngineVideoUrlResolver
             override fun onConcluded() = tracker.onConcluded()
         }
 
-        private companion object {
-            /**
-             * Height "Auto" targets for unmuxed streams. Higher sources (4K
-             * VP9) are several times the bitrate and stall on mobile links.
-             */
-            const val AUTO_MAX_HEIGHT = 1080
-        }
+        private companion object
     }

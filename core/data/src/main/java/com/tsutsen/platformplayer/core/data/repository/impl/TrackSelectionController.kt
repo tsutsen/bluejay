@@ -61,6 +61,11 @@ internal class TrackSelectionController(
             // prefer lower quality" path and it collapses to 144p. Grayjay uses 9999.
             builder.setMinVideoSize(0, height - 10)
             builder.setMaxVideoSize(9999, height + 10)
+        } else if (selectedQuality == TrackSelectionValues.AUTO) {
+            // Auto defaults to 720p (the display may be 1080p or higher):
+            // lighter streams start faster on mobile links. A specific
+            // resolution chosen in Settings still overrides this.
+            builder.setMaxVideoSize(9999, TrackSelectionValues.AUTO_MAX_HEIGHT)
         }
         when (selectedSubtitle) {
             TrackSelectionValues.OFF -> {
