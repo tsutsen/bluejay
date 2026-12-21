@@ -517,6 +517,19 @@ class MainActivity :
     ) {
         super.onPictureInPictureModeChanged(isInPipMode, newConfig)
         pipActive.value = isInPipMode
+        if (!isInPipMode) {
+            // Leaving PiP has two outcomes: expanding resumes the activity,
+            // closing leaves it stopped in the background. Pause only the
+            // latter - a check after the transition settles tells them apart
+            // (the mode callback itself fires for both).
+            mainHandler.postDelayed({
+                if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                    playerRepository.playerState.value.isPlaying
+                ) {
+                    lifecycleScope.launch { playerRepository.pause() }
+                }
+            }, 500)
+        }
     }
 
     override fun onStop() {
