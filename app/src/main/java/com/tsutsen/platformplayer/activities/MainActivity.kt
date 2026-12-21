@@ -37,8 +37,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
-import androidx.core.pip.PictureInPictureDelegate
-import androidx.core.pip.VideoPlaybackPictureInPicture
 import androidx.lifecycle.lifecycleScope
 import com.tsutsen.platformplayer.Settings
 import com.tsutsen.platformplayer.compose.BluejayAppThemeRoot
@@ -116,28 +114,8 @@ class MainActivity :
     @Inject
     lateinit var subscriptionDao: com.tsutsen.platformplayer.core.database.dao.SubscriptionDao
 
-    /**
-     * System PiP is temporarily disabled in 0.9.0: on some devices the
-     * window is tap-dead (system controls stop receiving input), closing it
-     * can leave the task pinned, and re-opening the app can render only the
-     * video layer (black). Re-enable once that path is reworked and
-     * validated on-device.
-     */
-    private val pipEnabled = true
-
-    /** Jetpack PiP delegate (androidx.core:core-pip), used canonically below. */
-    private lateinit var pip: VideoPlaybackPictureInPicture
-
     /** System picture-in-picture active (video-only window). */
     internal val pipActive = MutableStateFlow(false)
-
-    /**
-     * Gates the delegate's auto-enter. Set false when the user closes or
-     * expands PiP: the delegate can otherwise bounce straight back into an
-     * empty PiP window (task left pinned) while the activity stops. A
-     * full-screen resume re-arms it.
-     */
-    private val pipAutoEnterAllowed = MutableStateFlow(true)
 
     private var companionPresentation: CompanionPresentation? = null
     private val resultLauncher =
@@ -168,25 +146,6 @@ class MainActivity :
 
     private var _pendingResultHandler: ((ActivityResult) -> Unit)? = null
 
-    /** TEMPORARY PiP debug probe - remove once the lifecycle map is settled. */
-    private fun pipLog(tag: String) {
-        Log.d(
-            "BJPIP",
-            "$tag: inPip=$isInPictureInPictureMode pipActive=${pipActive.value} " +
-                "state=${lifecycle.currentState} playing=${playerRepository.playerState.value.isPlaying}",
-        )
-    }
-
-    override fun onRestart() {
-        super.onRestart()
-        pipLog("onRestart")
-    }
-
-    override fun onPause() {
-        super.onPause()
-        pipLog("onPause")
-    }
-
     private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
             // A display appearing (dock/wake/re-enumeration) may be the
@@ -209,7 +168,6 @@ class MainActivity :
 
     override fun onStart() {
         super.onStart()
-        pipLog("onStart")
         // PiP UI state is deliberately NOT synced here: onStart fires
         // mid-expansion while the window size is still settling. The flip
         // happens in onResume, when the window is final, so the surface
@@ -466,72 +424,64 @@ class MainActivity :
 
     override fun onResume() {
         super.onResume()
-        pipLog("onResume")
-        // Self-heal: modeChanged(false) can be dropped, and onResume can
-        // fire while a PiP window is still expanding. A fullscreen-sized
-        // window proves we're out of PiP — trust the window. Delayed passes
-        // catch the end of the expansion when the first check is too early.
-        maybeClearStuckPip()
-        mainHandler.postDelayed({ maybeClearStuckPip() }, 350)
-        mainHandler.postDelayed({ maybeClearStuckPip() }, 1_200)
-        if (!isInPictureInPictureMode) {
-            pipAutoEnterAllowed.value = true
-        }
-    }
-
-    /** Clear a PiP UI state that outlived its window (e.g. after a PiP close). */
-    private fun maybeClearStuckPip() {
-        if (!pipEnabled || isFinishing || isDestroyed) return
-        // Never clear during a real PiP session: the window has not resized
-        // yet on entry, so a size check would briefly look fullscreen and
-        // swap the video-only PiP UI back to the whole app (unresponsive).
-        if (isInPictureInPictureMode) return
-        if (!pipActive.value || windowIsPipSized()) return
-        pipLog("clearing stuck pip state (window is fullscreen-sized)")
-        pipActive.value = false
-        pipAutoEnterAllowed.value = true
+        // The system is the source of truth: a dropped mode-changed callback
+        // must not leave the video-only PiP UI stuck in a full-size window.
+        pipActive.value = isInPictureInPictureMode
         ensureCompanion()
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        // A launcher tap while the task is pinned in PiP should bring the
-        // real app back. The system normally expands the PiP window, but a
-        // close-while-playing race can leave the task pinned and show the
-        // video-only (or black) UI in a full-size context. Recover with a
-        // clean full-screen instance.
-        if (
-            pipEnabled &&
-                (isInPictureInPictureMode || pipActive.value) &&
-                intent.action == Intent.ACTION_MAIN &&
-                intent.hasCategory(Intent.CATEGORY_LAUNCHER)
-        ) {
-            pipLog("launcher tap while in PiP: relaunching fullscreen")
-            pipAutoEnterAllowed.value = false
-            pipActive.value = false
-            runCatching { finishAndRemoveTask() }
-            startActivity(
-                Intent(this, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
+    /**
+     * Params for the PiP window: the video aspect ratio (clamped to the
+     * system's 100:239..239:100 range), the current player surface as the
+     * animation source rect, and auto-enter while a video is playing.
+     */
+    private fun pipParams(): android.app.PictureInPictureParams {
+        val builder = android.app.PictureInPictureParams.Builder()
+        val size = playerRepository.videoSize
+        if (size != null && size.width > 0 && size.height > 0) {
+            var width = size.width
+            var height = size.height
+            val ratio = width.toDouble() / height
+            if (ratio > 2.38) {
+                width = 16
+                height = 9
+            } else if (ratio < 0.43) {
+                width = 9
+                height = 16
+            }
+            builder.setAspectRatio(Rational(width, height))
         }
+        PipSurface.surfaceView.value?.let { view ->
+            if (view.isAttachedToWindow && view.width > 0 && view.height > 0) {
+                val location = IntArray(2)
+                view.getLocationOnScreen(location)
+                builder.setSourceRectHint(
+                    android.graphics.Rect(
+                        location[0],
+                        location[1],
+                        location[0] + view.width,
+                        location[1] + view.height,
+                    ),
+                )
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val state = playerRepository.playerState.value
+            // Demo "videos" are stills; don't auto-enter PiP for them.
+            val autoEnter =
+                state.isPlaying &&
+                    state.currentVideo != null &&
+                    state.currentVideo?.url?.startsWith(DemoPlayback.URL_PREFIX) != true
+            builder.setAutoEnterEnabled(autoEnter)
+        }
+        return builder.build()
     }
 
-    /** True while our window is the small PiP window (vs a full app window). */
-    private fun windowIsPipSized(): Boolean {
-        if (Build.VERSION.SDK_INT < 30) return pipActive.value
-        // Use the actual decor view size, not currentWindowMetrics: some
-        // devices keep reporting the full display bounds while the activity
-        // is in PiP, which previously made the self-heal believe a PiP window
-        // was full-size and swap the video-only PiP UI back to the whole app.
-        val decor = window.decorView
-        if (decor.width <= 0 || decor.height <= 0) return pipActive.value
-        val real = DisplayMetrics()
-        (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
-            .getDisplay(Display.DEFAULT_DISPLAY)
-            .getRealMetrics(real)
-        return decor.width < real.widthPixels * 0.8f || decor.height < real.heightPixels * 0.8f
+    /** Push fresh PiP params; cheap, but only called on meaningful changes. */
+    private fun updatePipParams() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isFinishing || isDestroyed) return
+        runCatching { setPictureInPictureParams(pipParams()) }
+            .onFailure { Log.w("MainActivity", "Failed to set PiP params", it) }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -540,20 +490,25 @@ class MainActivity :
         // wake transition when onStart fires. By the time our window has
         // focus the displays are up, so re-assert (no-op if already shown).
         if (hasFocus) {
-            maybeClearStuckPip()
             ensureCompanion()
         }
     }
 
     /**
      * System picture-in-picture: leaving the app (home) while a video is
-     * playing moves playback into the floating PiP window. Entry is owned
-     * by the Jetpack PiP delegate: auto-enter (setEnabled, API 31+) on
-     * modern systems, its manual enterPictureInPictureMode on older ones.
+     * playing moves playback into the floating PiP window.
+     *
+     * API 31+ auto-enters from the params pushed by [updatePipParams]; older
+     * systems need the explicit call here while the activity is visible.
      */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        pipLog("onUserLeaveHint")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val state = playerRepository.playerState.value
+        if (!state.isPlaying || state.currentVideo == null) return
+        runCatching { enterPictureInPictureMode(pipParams()) }
+            .onFailure { Log.w("MainActivity", "Failed to enter PiP", it) }
     }
 
     override fun onPictureInPictureModeChanged(
@@ -561,27 +516,13 @@ class MainActivity :
         newConfig: Configuration,
     ) {
         super.onPictureInPictureModeChanged(isInPipMode, newConfig)
-        if (!pipEnabled) return
-        pipLog("modeChanged($isInPipMode)")
         pipActive.value = isInPipMode
-        if (isInPipMode) {
-            pipAutoEnterAllowed.value = true
-        } else {
-            // Disarm auto-enter while the window settles. Expanding the PiP
-            // resumes us and onResume re-arms it; closing it leaves us in the
-            // background and onStop pauses playback. Pausing here as well
-            // (the old behavior) also fired on expansion, stopping a video
-            // the user just brought back to the foreground.
-            pipAutoEnterAllowed.value = false
-            pip.setEnabled(false)
-        }
     }
 
     override fun onStop() {
         (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
             .unregisterDisplayListener(displayListener)
         super.onStop()
-        pipLog("onStop")
         // The companion only makes sense while the app is in the
         // foreground — dismiss on minimize. onStart() re-asserts it.
         companionPresentation?.dismiss()
@@ -590,10 +531,9 @@ class MainActivity :
         // too, mirroring the presentation dismiss above.
         CompanionNavBus.finishCompanionActivity()
         // Stopped while OUT of PiP: pause so the video doesn't keep
-        // playing invisibly. Auto-enter PiP also stops the activity on
-        // entry, but modeChanged(true) has set pipActive by then, so the
-        // gate holds; closing the PiP pauses via modeChanged(false).
-        if (!pipActive.value && playerRepository.playerState.value.isPlaying) {
+        // playing invisibly. Closing the PiP window stops the activity,
+        // while expanding it resumes the activity without a stop.
+        if (!isInPictureInPictureMode && playerRepository.playerState.value.isPlaying) {
             lifecycleScope.launch { playerRepository.pause() }
         }
     }
@@ -606,8 +546,6 @@ class MainActivity :
         // but the swap relaunch can destroy us without a normal stop cycle.
         CompanionNavBus.finishCompanionActivity()
         PipSurface.surfaceView.value = null
-        PipSurface.closePip = null
-        pip.close()
         super.onDestroy()
     }
 
@@ -702,7 +640,6 @@ class MainActivity :
         // Initialize StateApp and FragmentedStorage before setting content
         StateApp.instance.setGlobalContext(this, lifecycleScope, "compose")
         StateApp.instance.mainAppStarting(this)
-        pipLog("onCreate")
         // React to dual-screen / swap toggles immediately: move the task and
         // re-assert the companion as soon as the switch flips, not just on
         // the next lifecycle pass.
@@ -716,90 +653,37 @@ class MainActivity :
                 }
         }
 
-        // Jetpack PiP (androidx.core:core-pip), used canonically: the
-        // delegate owns the platform callbacks and the official helper
-        // methods push validated params (aspect clamped to
-        // 100:239..239:100, sourceRectHint center-cropped to the aspect).
-        pip = VideoPlaybackPictureInPicture(this)
-        pip.setEnabled(false)
-        // Double-tap "Picture in picture" gesture routes here. This alpha delegate
-        // has no enter(), so use the platform API (mode-change still hits onPictureInPictureModeChanged).
-        PipSurface.enterPip =
-            if (pipEnabled) {
-                {
-                    enterPictureInPictureMode(
-                        android.app.PictureInPictureParams.Builder().build(),
-                    )
-                }
-            } else {
-                null
+        // System PiP entry: the double-tap "Picture in picture" gesture
+        // routes here (auto-enter on leaving the app is driven by the params
+        // pushed in updatePipParams()).
+        PipSurface.enterPip = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching { enterPictureInPictureMode(pipParams()) }
+                    .onFailure { Log.w("MainActivity", "Failed to enter PiP", it) }
             }
-        PipSurface.closePip =
-            if (pipEnabled) {
-                {
-                    pipLog("closing PiP from the in-window control")
-                    pipAutoEnterAllowed.value = false
-                    pipActive.value = false
-                    runCatching { finishAndRemoveTask() }
-                }
-            } else {
-                null
-            }
-        pip.addOnPictureInPictureEventListener(
-            ContextCompat.getMainExecutor(this),
-            object : PictureInPictureDelegate.OnPictureInPictureEventListener {
-                override fun onPictureInPictureEvent(
-                    event: PictureInPictureDelegate.Event,
-                    config: Configuration?,
-                ) {
-                    pipLog("event $event")
-                }
-            },
-        )
-
-        if (pipEnabled) {
-            // setEnabled drives auto-enter (API 31+): only while a video is
-            // actually playing locally. distinctUntilChanged matters — the
-            // library pushes params on every call, and playerState ticks 10/s.
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             lifecycleScope.launch {
-                kotlinx.coroutines.flow.combine(
-                    playerRepository.playerState.map {
-                        // Demo "videos" are stills and their PiP window is a
-                        // platform problem on some devices; don't auto-enter
-                        // for them.
-                        it.isPlaying &&
-                            it.currentVideo != null &&
-                            it.currentVideo?.url?.startsWith(DemoPlayback.URL_PREFIX) != true
-                    },
-                    pipAutoEnterAllowed,
-                ) { playing, allowed -> playing && allowed }
-                    .distinctUntilChanged()
-                    .collect { pip.setEnabled(it) }
-            }
-
-            // setAspectRatio tracks the video size (enter/exit crop).
-            lifecycleScope.launch {
-                playerRepository.playerState
-                    .map {
-                        val size = playerRepository.videoSize
-                        if (size != null && size.width > 0 && size.height > 0) {
-                            Rational(size.width, size.height)
-                        } else null
-                    }
-                    .filterNotNull()
-                    .distinctUntilChanged()
-                    .collect { pip.setAspectRatio(it) }
-            }
-
-            // setPlayerView: the delegate tracks this view's bounds as the
-            // sourceRectHint (the branch swap means it follows whichever
-            // surface mode is composed — video card in the app tree, full
-            // window in the PiP tree).
-            lifecycleScope.launch {
-                PipSurface.surfaceView
-                    .filterNotNull()
-                    .distinctUntilChanged()
-                    .collect { pip.setPlayerView(it) }
+                // Aspect ratio / auto-enter follow playback and video size;
+                // the source rect follows the composed player surface.
+                launch {
+                    playerRepository.playerState
+                        .map {
+                            Triple(
+                                it.isPlaying,
+                                it.currentVideo != null,
+                                it.currentVideo?.url?.startsWith(DemoPlayback.URL_PREFIX),
+                            )
+                        }
+                        .distinctUntilChanged()
+                        .collect { updatePipParams() }
+                }
+                launch {
+                    PipSurface.surfaceView
+                        .filterNotNull()
+                        .distinctUntilChanged()
+                        .collect { updatePipParams() }
+                }
             }
         }
 
@@ -824,14 +708,6 @@ class MainActivity :
         navigator.setStartDestination(dockKeyToDestination(SettingsRepositoryImpl.instance.preferences.value.defaultDockTab))
 
         enableEdgeToEdge()
-
-        // Window resizes are the most reliable signal that the system has
-        // expanded a stuck PiP task: onResume may have fired while the PiP
-        // window was still small. Clear the PiP-only UI when the window
-        // becomes full-size.
-        window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            maybeClearStuckPip()
-        }
 
         setContent {
             BluejayMainActivity(

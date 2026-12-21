@@ -227,26 +227,6 @@ fun PlayerView(
             } else {
                 PlayerVideoSurface(playbackEngine)
             }
-            // Escape hatch for the system PiP menu: on some devices the
-            // system controls stop receiving taps while the task is pinned.
-            Box(
-                modifier =
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(30.dp)
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .clickable { PipSurface.closePip?.invoke() },
-                contentAlignment = Alignment.Center,
-            ) {
-                androidx.compose.material3.Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Close picture in picture",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
         }
         return
     }
