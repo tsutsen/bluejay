@@ -123,7 +123,7 @@ class MainActivity :
      * video layer (black). Re-enable once that path is reworked and
      * validated on-device.
      */
-    private val pipEnabled = false
+    private val pipEnabled = true
 
     /** Jetpack PiP delegate (androidx.core:core-pip), used canonically below. */
     private lateinit var pip: VideoPlaybackPictureInPicture
