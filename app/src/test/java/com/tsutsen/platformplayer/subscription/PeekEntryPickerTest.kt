@@ -70,7 +70,7 @@ class PeekEntryPickerTest {
             select(
                 listOf(
                     Entry("new1", d("2026-12-21T09:00:00Z")),
-                    Entry("new2", d("2026-12-19T09:00:00Z")),
+                    Entry("new2", d("2026-12-20T12:00:00Z")),
                     Entry("prev", d("2026-12-10T09:00:00Z")),
                 ),
                 known = mapOf("prev" to d("2026-12-10T09:00:00Z")),
