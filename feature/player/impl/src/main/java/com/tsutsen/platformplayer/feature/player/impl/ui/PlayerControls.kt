@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.alpha
@@ -38,6 +39,7 @@ import com.tsutsen.platformplayer.feature.player.impl.GestureIndicatorOverlay
 import com.tsutsen.platformplayer.feature.player.impl.ui.overlays.PlayerCompactOverlay
 import com.tsutsen.platformplayer.feature.player.impl.ui.overlays.PlayerFloatingOverlay
 import com.tsutsen.platformplayer.feature.player.impl.ui.overlays.PlayerNormalBottomOverlay
+import com.tsutsen.platformplayer.feature.player.impl.ui.overlays.SeekPreviewOverlay
 import com.tsutsen.platformplayer.feature.player.impl.ui.overlays.PlayerNormalTopOverlay
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
@@ -370,6 +372,18 @@ fun PlayerControls(
             // ==================== Gesture Indicator (always on top, independent of controls) ====================
             if (normalBarVisible) {
                 Box(modifier = videoBoxModifier) {
+                    // Storyboard frame for the hold-to-seek gesture: shown
+                    // even while the control bar is hidden.
+                    SeekPreviewOverlay(
+                        seekMs = seekPreviewMs,
+                        durationMs = state.durationMs,
+                        seekThumbnails = seekThumbnails,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 24.dp),
+                    )
                     GestureIndicatorOverlay(
                         badgeState = badgeState,
                         topBarHeightPx = topBarHeightPx,

@@ -294,10 +294,9 @@ internal fun PlayerNormalBottomOverlay(
             mutableStateOf<com.tsutsen.platformplayer.core.data.repository.SeekThumbnailFrame?>(null)
         }
         val previewQuantum = thumbnailProvider?.intervalMs?.coerceAtLeast(1L) ?: 1L
-        // The hold-to-seek gesture drives the same playhead through
-        // [seekPreviewMs]; show the storyboard bubble for it too, not only
-        // for a slider drag.
-        val previewActive = isDragging || seekPreviewMs != null
+        // Hold-to-seek previews are drawn by SeekPreviewOverlay, which works
+        // without this bar being visible; here only the slider drag counts.
+        val previewActive = isDragging
         LaunchedEffect(previewActive, thumbnailProvider, durationMs, scrubTimeMs / previewQuantum) {
             val provider = thumbnailProvider
             if (!previewActive || provider == null || durationMs <= 0) {
@@ -427,7 +426,7 @@ internal fun PlayerNormalBottomOverlay(
  * draw time with a src-rect [androidx.compose.ui.graphics.drawscope.DrawScope.drawImage].
  */
 @Composable
-private fun rememberSheetBitmap(url: String?): ImageBitmap? {
+internal fun rememberSheetBitmap(url: String?): ImageBitmap? {
     if (url == null) return null
     val context = LocalContext.current
     return produceState<ImageBitmap?>(initialValue = null, url) {
