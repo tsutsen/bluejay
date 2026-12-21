@@ -517,7 +517,13 @@ class MainActivity :
     ) {
         super.onPictureInPictureModeChanged(isInPipMode, newConfig)
         pipActive.value = isInPipMode
-        if (!isInPipMode) {
+        if (isInPipMode) {
+            // PiP does not stop the activity, so the companion would keep
+            // showing on the second screen while the main UI is in the
+            // floating window. Close it; expanding re-asserts it via
+            // ensureCompanion() on resume.
+            dismissCompanion()
+        } else {
             // Leaving PiP has two outcomes: expanding resumes the activity,
             // closing leaves it stopped in the background. Pause only the
             // latter - a check after the transition settles tells them apart
@@ -538,11 +544,7 @@ class MainActivity :
         super.onStop()
         // The companion only makes sense while the app is in the
         // foreground — dismiss on minimize. onStart() re-asserts it.
-        companionPresentation?.dismiss()
-        companionPresentation = null
-        // Swapped mode hosts the companion in CompanionActivity — finish it
-        // too, mirroring the presentation dismiss above.
-        CompanionNavBus.finishCompanionActivity()
+        dismissCompanion()
         // Stopped while OUT of PiP: pause so the video doesn't keep
         // playing invisibly. Closing the PiP window stops the activity,
         // while expanding it resumes the activity without a stop.
@@ -553,13 +555,21 @@ class MainActivity :
 
     override fun onDestroy() {
         SwapFreezeFrame.detach(this)
-        companionPresentation?.dismiss()
-        companionPresentation = null
-        // Belt-and-braces: onStop already finished the companion activity,
+        // Belt-and-braces: onStop already finished the companion,
         // but the swap relaunch can destroy us without a normal stop cycle.
-        CompanionNavBus.finishCompanionActivity()
+        dismissCompanion()
         PipSurface.surfaceView.value = null
         super.onDestroy()
+    }
+
+    /**
+     * Tear down the second-screen companion: the Presentation in the normal
+     * path and the CompanionActivity in swapped mode.
+     */
+    private fun dismissCompanion() {
+        companionPresentation?.dismiss()
+        companionPresentation = null
+        CompanionNavBus.finishCompanionActivity()
     }
 
     /**
