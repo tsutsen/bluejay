@@ -29,6 +29,7 @@ import com.tsutsen.platformplayer.api.media.models.streams.sources.IVideoUrlSour
 import com.tsutsen.platformplayer.api.media.models.streams.sources.IVideoUrlWidevineSource
 import com.tsutsen.platformplayer.api.media.models.streams.sources.IWidevineSource
 import com.tsutsen.platformplayer.Settings
+import com.tsutsen.platformplayer.api.media.models.contents.IPlatformContentDetails
 import com.tsutsen.platformplayer.api.media.models.video.IPlatformVideoDetails
 import com.tsutsen.platformplayer.api.media.platforms.js.models.sources.JSAudioUrlSource
 import com.tsutsen.platformplayer.api.media.platforms.js.models.sources.JSAudioUrlWidevineSource
@@ -146,7 +147,7 @@ class EngineVideoUrlResolver
                 Log.i(TAG, "========================================")
                 Log.i(TAG, "StatePlatform.instance is null: ${StatePlatform.instance == null}")
 
-                val details = StatePlatform.instance.getContentDetails(contentUrl).await()
+                val details = fetchContentDetailsWithRetry(contentUrl)
 
                 if (details == null) {
                     Log.w(TAG, "Engine returned null details for URL: $contentUrl")
@@ -224,6 +225,55 @@ class EngineVideoUrlResolver
                 Log.e(TAG, "========================================")
                 ResolutionResult(null, null)
             }
+        }
+
+        /**
+         * Content details with one retry for transient plugin failures.
+         *
+         * YouTube intermittently answers the player request with 403 (the
+         * plugin surfaces it as "Could not retrieve playerdata"); the same
+         * request succeeds on the next attempt. Retry once with the cached
+         * attestation (po-token) state cleared so the plugin mints fresh
+         * tokens, mirroring what a manual retry does.
+         */
+        private suspend fun fetchContentDetailsWithRetry(contentUrl: String): IPlatformContentDetails {
+            try {
+                return StatePlatform.instance.getContentDetails(contentUrl).await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isTransientPluginFailure(e)) throw e
+                Log.w(TAG, "Transient failure resolving $contentUrl, retrying once", e)
+                invalidateSourceCache(contentUrl)
+                kotlinx.coroutines.delay(750)
+                return StatePlatform.instance.getContentDetails(contentUrl, forceRefetch = true).await()
+            }
+        }
+
+        /**
+         * True for failures that a retry can plausibly fix: YouTube's
+         * intermittent 403 on player/next requests, rate limits, and network
+         * timeouts. Permanent errors (login required, unavailable video,
+         * content gates) are left alone.
+         */
+        private fun isTransientPluginFailure(e: Throwable): Boolean {
+            var current: Throwable? = e
+            while (current != null) {
+                val message = current.message?.lowercase() ?: ""
+                if (message.contains("could not retrieve playerdata") ||
+                    message.contains("failed to next") ||
+                    message.contains(" 403") ||
+                    message.contains("[403]") ||
+                    message.contains("429") ||
+                    message.contains("timeout") ||
+                    message.contains("timed out") ||
+                    message.contains("connection reset")
+                ) {
+                    return true
+                }
+                current = current.cause
+            }
+            return false
         }
 
         /**

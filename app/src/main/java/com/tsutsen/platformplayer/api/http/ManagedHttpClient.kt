@@ -253,21 +253,6 @@ open class ManagedHttpClient {
         if(true)
             Logger.v(TAG, "HTTP Response [${request.method}] ${request.url} - [${time}ms]");
 
-        // Temporary diagnostics for failing youtubei requests.
-        if(response.code >= 400 && request.url.contains("youtubei")) {
-            val headerSummary = response.request.headers.joinToString(", ") { h ->
-                if (h.first.equals("Authorization", true) || h.first.equals("Cookie", true))
-                    "${h.first}=<${h.second.length} chars>"
-                else "${h.first}=${h.second.take(80)}"
-            }
-            Logger.w(TAG, "HTTP FAIL ${response.code} ${response.message} ${request.method} ${request.url}\nHEADERS: $headerSummary")
-            try {
-                Logger.w(TAG, "HTTP FAIL BODY: " + response.peekBody(4000).string())
-            } catch (ex: Throwable) {
-                Logger.w(TAG, "HTTP FAIL BODY unreadable: ${ex.message}")
-            }
-        }
-
         //afterRequest(request, resp);
         return resp;
     }
