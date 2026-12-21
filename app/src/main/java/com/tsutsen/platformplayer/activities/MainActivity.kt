@@ -567,16 +567,13 @@ class MainActivity :
         if (isInPipMode) {
             pipAutoEnterAllowed.value = true
         } else {
-            // PiP dismissed (or expanded): disable auto-enter before the
-            // pause lands. Otherwise the delegate can re-enter an empty PiP
-            // window as the activity leaves the foreground, leaving the task
-            // pinned with no way back.
+            // Disarm auto-enter while the window settles. Expanding the PiP
+            // resumes us and onResume re-arms it; closing it leaves us in the
+            // background and onStop pauses playback. Pausing here as well
+            // (the old behavior) also fired on expansion, stopping a video
+            // the user just brought back to the foreground.
             pipAutoEnterAllowed.value = false
             pip.setEnabled(false)
-            // Pause so the video doesn't keep playing after its window is gone.
-            if (playerRepository.playerState.value.isPlaying) {
-                lifecycleScope.launch { playerRepository.pause() }
-            }
         }
     }
 
@@ -879,31 +876,31 @@ private fun BluejayMainActivity(
 
     BluejayAppThemeRoot(settingsRepository) { p ->
         val appScope = rememberCoroutineScope()
-        // PiP mode: the window is the video itself — render video only, no
-        // app chrome (expanding the PiP flips this back to the full app UI).
+        // PiP mode: the window is the video itself. The app tree stays
+        // composed (the player slot renders video-only) so focus, scroll
+        // positions and player state survive the round-trip; swapping the
+        // whole tree on entry/exit used to lose them.
         val pip by activity.pipActive.collectAsState()
-        if (pip) {
-            PlayerView(isPip = true)
-        } else {
-            Box(Modifier.fillMaxSize()) {
-                bluejayMainActivityContent(
-                    activity,
-                    navigator,
-                    playerRepository,
-                    settingsRepository,
+        Box(Modifier.fillMaxSize()) {
+            bluejayMainActivityContent(
+                activity,
+                navigator,
+                playerRepository,
+                settingsRepository,
+                isPip = pip,
+            )
+            // One-time first-launch tour: shown until completed or skipped.
+            // Never over the PiP window.
+            if (!pip && !p.gettingStartedCompleted) {
+                GettingStartedFlow(
+                    preferences = p,
+                    settingsRepository = settingsRepository,
+                    onFinished = {
+                        appScope.launch {
+                            settingsRepository.updateGeneral("gettingStartedCompleted", true)
+                        }
+                    },
                 )
-                // One-time first-launch tour: shown until completed or skipped.
-                if (!p.gettingStartedCompleted) {
-                    GettingStartedFlow(
-                        preferences = p,
-                        settingsRepository = settingsRepository,
-                        onFinished = {
-                            appScope.launch {
-                                settingsRepository.updateGeneral("gettingStartedCompleted", true)
-                            }
-                        },
-                    )
-                }
             }
         }
     }
@@ -915,6 +912,7 @@ private fun bluejayMainActivityContent(
     navigator: Navigator,
     playerRepository: PlayerRepository,
     settingsRepository: SettingsRepository,
+    isPip: Boolean = false,
 ) {
     val config = rememberAppLayoutConfig()
     // Dock chrome follows the persisted tab order / default tab (Settings > Content > Dock).
@@ -948,7 +946,9 @@ private fun bluejayMainActivityContent(
         }
     }
 
-    val showNavChrome = !isFullscreen
+    // PiP shows the video only: no nav chrome, and the player fills the
+    // whole (small) window.
+    val showNavChrome = !isFullscreen && !isPip
 
     // The video page in normal (inline) mode merges the nav chrome into the
     // player area: the chrome surface morphs from a rounded card into a flat
@@ -956,7 +956,8 @@ private fun bluejayMainActivityContent(
     val navMorphed =
         hasVideo &&
             !isFullscreen &&
-            !isMinimized
+            !isMinimized &&
+            !isPip
 
     AppLayout(
         config = config.copy(showNavigation = showNavChrome),
@@ -1005,8 +1006,14 @@ private fun bluejayMainActivityContent(
                 startDestination = startDestination,
             )
             // Player overlay — only rendered when there's a video to play
-            if (hasVideo) {
-                PlayerView(onChannelClick = { navigator.navigateToChannel(it) }, onPluginSettingsClick = { navigator.navigateToPluginBrowser() })
+            // (or while the PiP window is up: it renders the video-only
+            // branch in place of the regular player UI).
+            if (hasVideo || isPip) {
+                PlayerView(
+                    onChannelClick = { navigator.navigateToChannel(it) },
+                    onPluginSettingsClick = { navigator.navigateToPluginBrowser() },
+                    isPip = isPip,
+                )
             }
         },
     )
