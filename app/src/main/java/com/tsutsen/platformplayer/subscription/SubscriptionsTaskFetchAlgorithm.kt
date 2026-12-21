@@ -282,39 +282,29 @@ abstract class SubscriptionsTaskFetchAlgorithm(
 
                         val time = measureTimeMillis {
                             val peekResults = StatePlatform.instance.peekChannelContents(task.client, task.url, task.type);
-                            // RSS entries are ordered newest-first by publish date, but
-                            // plugins report <updated> as the date and YouTube bumps it on
-                            // every edit: an old video can look fresh. Walk in order and
-                            // stop at the first entry that is already cached or older than
-                            // the last full fetch - every entry after it is older still.
-                            val cacheItems = mutableListOf<IPlatformContent>();
-                            var newestDate = OffsetDateTime.MIN;
-                            for (item in peekResults) {
-                                val date = item.datetime ?: continue;
-                                if (newestDate == OffsetDateTime.MIN)
-                                    newestDate = date;
-                                val cached = StateCache.instance.getCachedContent(item.url)?.objOrNull;
-                                if (cached != null) {
-                                    // Known video: the cached copy carries the real date.
-                                    if (cacheItems.isEmpty())
-                                        newestDate = cached.datetime ?: OffsetDateTime.MIN;
-                                    break;
-                                }
-                                if (date <= task.sub.lastVideoUpdate)
-                                    break;
-                                if (cacheItems.size >= MAX_PEEK_ITEMS)
-                                    break;
-                                cacheItems.add(item);
-                            }
-                            task.sub.lastPeekVideo = newestDate;
+                            val selection = PeekEntryPicker.select(
+                                peekResults,
+                                { it.datetime },
+                                { it.url },
+                                { url ->
+                                    StateCache.instance.getCachedContent(url)?.let { cached ->
+                                        PeekEntryPicker.Known(
+                                            (cached.objOrNull as? IPlatformContent)?.datetime,
+                                        )
+                                    }
+                                },
+                                task.sub.lastVideoUpdate,
+                                MAX_PEEK_ITEMS,
+                            );
+                            task.sub.lastPeekVideo = selection.newestDate;
                             task.sub.saveAsync();
                             //Fix for current situation
-                            for(item in cacheItems) {
+                            for(item in selection.items) {
                                 if(item.author.thumbnail.isNullOrEmpty())
                                     item.author.thumbnail = task.sub.channel.thumbnail;
                             }
-                            StateCache.instance.cacheContents(cacheItems, false);
-                            Logger.i("StateSubscriptions", "Subscription peek [${task.sub.channel.name}]: kept ${cacheItems.size} new of ${peekResults.size}");
+                            StateCache.instance.cacheContents(selection.items, false);
+                            Logger.i("StateSubscriptions", "Subscription peek [${task.sub.channel.name}]: kept ${selection.items.size} new of ${peekResults.size}");
                         }
                         Logger.i("StateSubscriptions", "Subscription peek [${task.sub.channel.name}]:${task.type} results in ${time}ms");
                     }
