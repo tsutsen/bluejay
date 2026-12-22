@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.10.0] — since 0.9.0 (2026-12-22)
+
+41 commits since v0.9.0.
+
+### Picture-in-Picture
+- **Standard flow ported from Grayjay**: platform PiP params, auto-enter on Android 12+, and the video-only PiP layout rendered in place of the player instead of swapping the whole app tree; the custom recovery/self-heal hacks are gone.
+- Pausing follows the window lifecycle: expanding back to full screen keeps playing, closing the PiP window pauses.
+- App chrome hides instantly in the PiP window.
+- The companion screen closes while in PiP and returns on expand/relaunch.
+
+### Player
+- **Storyboard preview during hold-to-seek**, drawn as its own overlay (it works with the control bar hidden) at the same height as the slider-drag bubble.
+- The storyboard fallback fetch runs concurrently with source resolution.
+- **Auto quality defaults to 720p** (source picker and ABR cap); an explicit resolution in Settings still overrides it.
+- Plugin request modifiers (VisionOS UA + `rn`) now apply to media requests, snapshotted at resolve time to avoid a V8 lock deadlock.
+- Transient YouTube player failures retry once with fresh attestation.
+- Source errors keep the details screen, show on the surface, and the focused control has a visible focus ring.
+
+### Subscriptions
+- **RSS peek date fix**: the picker stops at the first cached entry and ignores `<updated>` dates YouTube bumps on edits, so old videos no longer look new or reorder the feed.
+- Peek rows inherit live/short flags from the channel cache, so live streams and shorts no longer leak through the Videos filter.
+- Load-more is explicit again (the bottom auto-trigger was reverted).
+
+### Comments
+- Auto-paginating comment list with thread replies: replies expand immediately and stream progressively, expand/collapse is animated, every reply page loads, expansion survives scrolling, and the reply toggle shares the like row.
+- The pager's initial page is read again (top comments and replies restored).
+
+### Auth
+- Twitch login renders again on old WebViews (zero viewport height workaround), with the login URL loaded once.
+
+### Controls & dual-screen
+- D-pad/left-stick axes drive D-pad navigation with key repeat, and focus is visible.
+- From 0.9.0 feedback: captions, queue next/previous, dual-screen brightness/volume sync and subs refresh.
+
 ## [Unreleased] — since 0.7.0 (2026-09-07)
 
 143 commits; highlights grouped by area. `docs/BLUEJAY-VS-GRAYJAY.md` compares the fork against upstream Grayjay.
