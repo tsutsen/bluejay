@@ -185,10 +185,21 @@ class EngineVideoUrlResolver
                 // Storyboard scrub previews, when the plugin exposes a
                 // provider on the details object (YouTube v367+); falls back
                 // to a direct innertube storyboard fetch for plugins that
-                // predate the provider (signed v366).
-                val seekThumbnails =
-                    extractSeekThumbnails(details)
-                        ?: YouTubeStoryboardProvider.fetch(contentUrl)
+                // predate the provider (signed v366). The fallback is pure
+                // HTTP: run it concurrently with source resolution so the
+                // preview never delays playback start. The plugin-provided
+                // path stays on this thread (V8 calls are not concurrent).
+                val seekThumbnailsFromPlugin = extractSeekThumbnails(details)
+                val storyboardScope =
+                    kotlinx.coroutines.CoroutineScope(
+                        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO,
+                    )
+                val storyboardDeferred =
+                    if (seekThumbnailsFromPlugin == null) {
+                        storyboardScope.async { YouTubeStoryboardProvider.fetch(contentUrl) }
+                    } else {
+                        null
+                    }
                 Log.i(
                     TAG,
                     "Mapped details: title=${mappedDetails.title}, authorName=${mappedDetails.authorName}, thumbnail=${mappedDetails.thumbnailUrl}",
@@ -205,6 +216,9 @@ class EngineVideoUrlResolver
 
                 // Try to resolve video source
                 val videoMediaSource = resolveVideoSource(videoDetails, httpDataSourceFactory, contentUrl)
+
+                // Only awaited after the source is ready: the two ran in parallel.
+                val seekThumbnails = seekThumbnailsFromPlugin ?: storyboardDeferred?.await()
 
                 if (videoMediaSource != null) {
                     Log.i(TAG, "Resolved video MediaSource: ${videoMediaSource.javaClass.simpleName}")
