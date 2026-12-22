@@ -50,6 +50,24 @@ open class SerializedPlatformVideo(
         return Serializer.json.decodeFromString<Array<SerializedPlatformContent>>(str);
     }
 
+    /** This video with [isLive]/[isShort] replaced (the rest copied as-is). */
+    fun withFlags(isLive: Boolean = this.isLive, isShort: Boolean = this.isShort): SerializedPlatformVideo {
+        return SerializedPlatformVideo(
+            contentType,
+            id,
+            name,
+            thumbnails,
+            author,
+            datetime,
+            url,
+            shareUrl,
+            duration,
+            viewCount,
+            isShort = isShort,
+            isLive = isLive,
+        );
+    }
+
     companion object {
         fun fromVideo(video: IPlatformVideo) : SerializedPlatformVideo {
             return SerializedPlatformVideo(

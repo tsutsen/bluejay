@@ -303,7 +303,10 @@ abstract class SubscriptionsTaskFetchAlgorithm(
                                 if(item.author.thumbnail.isNullOrEmpty())
                                     item.author.thumbnail = task.sub.channel.thumbnail;
                             }
-                            StateCache.instance.cacheContents(selection.items, false);
+                            // RSS carries no live/short markers: take them from the
+                            // channel's cached rows for the same video before inserting.
+                            val channelCache = StateCache.instance.getChannelCachePager(task.url).getResults();
+                            StateCache.instance.cacheContents(PeekFlagCorrection.correct(selection.items, channelCache), false);
                             Logger.i("StateSubscriptions", "Subscription peek [${task.sub.channel.name}]: kept ${selection.items.size} new of ${peekResults.size}");
                         }
                         Logger.i("StateSubscriptions", "Subscription peek [${task.sub.channel.name}]:${task.type} results in ${time}ms");
